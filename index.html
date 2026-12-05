@@ -10,6 +10,12 @@
 </head>
 <body>
 <div class="boot">MindMap Explorer</div>
+<script>
+// if an over-the-air update fails to start twice in a row, drop it and fall back to the bundled app
+(function () { try { var a = localStorage.getItem('mm_active'); if (!a) return; var f = +localStorage.getItem('mm_fail_' + a) || 0;
+  if (f >= 2) { localStorage.removeItem('mm_active'); localStorage.setItem('mm_bad', a); caches.delete('mm-ota-meta').then(function () { location.reload(); }); return; }
+  localStorage.setItem('mm_fail_' + a, String(f + 1)); } catch (e) {} })();
+</script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

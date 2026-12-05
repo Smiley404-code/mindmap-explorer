@@ -10,6 +10,7 @@ import { renderGallery } from './gallery.js';
 import { renderAnalyzer } from './analyzer.js';
 import { renderSettings } from './settings.js';
 import { initUSB, demoPlug } from './usb-manager.js';
+import { initOTA } from './ota.js';
 import { transfers, pauseJob, resumeJob, cancelJob, dismissJob, activeTransfers, retryJob, history, undoLast, undoStack, recoverInterrupted } from './file-operations.js';
 import { nativePlugin } from './fs.js';
 
@@ -104,14 +105,35 @@ async function chooseMode() {
   });
 }
 
+// Android: first-run / missing-permission screen. Shown until "All files access" is granted; re-checked whenever the app returns to the foreground.
+async function permissionGate(P) {
+  const granted = async () => { try { return !!(await P.hasAllFiles()).granted; } catch { return false; } };
+  if (await granted()) return;
+  const el = h('div', { class: 'perm-gate' }, h('div', { class: 'pg-card glass' },
+    h('div', { class: 'pg-ic', html: icon('hdd', 44) }), h('h2', {}, 'Allow access to your files'),
+    h('p', { class: 'muted' }, 'MindMap Explorer needs permission to read and manage the files on your phone, so it can show your real folders, photos, videos and USB drives. Nothing leaves your device.'),
+    h('p', { class: 'muted small' }, 'Tap the button, then switch on "Allow access to manage all files" on the Android screen and come back.'),
+    h('button', { class: 'btn primary', id: 'pgBtn', onclick: async () => { try { await P.requestAllFiles(); } catch (e) { toast(e.message || 'Could not open the permission screen', 'err'); } } }, 'Allow access'),
+    h('div', { class: 'muted small', id: 'pgNote' }, '')));
+  document.body.append(el);
+  await new Promise(res => {
+    const check = async () => { if (await granted()) { clearInterval(iv); document.removeEventListener('visibilitychange', check); el.remove(); await refreshNativeRoots(); res(); } };
+    const iv = setInterval(check, 1500); document.addEventListener('visibilitychange', check);
+    const A = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App; A && A.addListener && A.addListener('appStateChange', st => { if (st.isActive) check(); });
+  });
+}
 async function boot() {
   await loadSettings(); buildShell();
-  if (!settings.mode) await chooseMode();
+  const NP = nativePlugin();
+  if (NP) { if (settings.mode !== 'device') await setSetting('mode', 'device'); } // the Android app never uses demo data
+  else if (!settings.mode) await chooseMode();
   await initStorage(); initUSB(); recoverInterrupted();
+  if (NP) await permissionGate(NP);
   on('usb', e => { if (e.detail.attached && settings.usbAutoOpen && mm) mm.relayout(); });
   const Cap = window.Capacitor; if (Cap && Cap.Plugins && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!handleBack()) Cap.Plugins.App.exitApp(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') handleBack(); });
   if (settings.defaultRoot !== 'dashboard' && getFS(settings.defaultRoot)) nav('files'); else nav('dashboard');
+  initOTA();
   window.__mm = { nav, get ws() { return ws; }, get mm() { return mm; }, roots, demoPlug };
 }
 boot();

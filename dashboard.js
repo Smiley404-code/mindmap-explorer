@@ -31,12 +31,12 @@ export function renderDashboard(host, { openRoot, openCollection, reveal, grant 
     const nonGranted = roots.filter(r => r.granted === false);
     for (const r of nonGranted) cards.append(h('div', { class: 'scard glass dashed' }, h('div', { class: 'sc-n' }, r.name + ' needs access'), h('div', { class: 'muted small' }, 'Android requires you to grant access before this storage can be browsed.'), h('button', { class: 'btn sm primary', onclick: () => grant(r) }, 'Grant access')));
   }
-  if (!demo && !roots.some(r => r.kind === 'network')) cards.append(h('div', { class: 'scard glass dashed' }, h('div', { class: 'sc-top' }, h('span', { class: 'sc-ic network', html: icon('network', 22) }), h('div', {}, h('div', { class: 'sc-n' }, 'Network Storage'), h('div', { class: 'muted small' }, 'Not connected'))), h('div', { class: 'muted small' }, 'SMB / WebDAV shares need a network plugin that is not part of this version. Demo mode shows how it will look.')));
+  if (!demo && !native && !roots.some(r => r.kind === 'network')) cards.append(h('div', { class: 'scard glass dashed' }, h('div', { class: 'sc-top' }, h('span', { class: 'sc-ic network', html: icon('network', 22) }), h('div', {}, h('div', { class: 'sc-n' }, 'Network Storage'), h('div', { class: 'muted small' }, 'Not connected'))), h('div', { class: 'muted small' }, 'SMB / WebDAV shares need a network plugin that is not part of this version. Demo mode shows how it will look.')));
   if (!roots.length) cards.append(h('div', { class: 'empty' }, h('span', { html: icon('hdd', 44) }), 'No storage connected yet.', h('button', { class: 'btn primary', onclick: () => grant(null) }, native ? 'Grant storage access' : 'Open a folder')));
   // collections
   wrap.append(h('h3', { class: 'sec' }, 'Quick access'));
   const cg = h('div', { class: 'col-grid' }); wrap.append(cg);
-  for (const c of COLLECTIONS) {
+  for (const c of COLLECTIONS) { if (c.id === 'network' && !roots.some(r => r.kind === 'network')) continue;
     const cnt = h('div', { class: 'muted small' }, '...');
     cg.append(h('button', { class: 'ccard glass', onclick: () => c.id === 'network' ? (roots.find(r => r.kind === 'network') ? openRoot(roots.find(r => r.kind === 'network').id) : toast('Network storage is not connected.', 'info')) : openCollection(c.id) }, h('span', { class: 'cc-ic', style: { color: c.color, background: c.color + '22' }, html: icon(c.icon, 20) }), h('div', {}, h('div', { class: 'cc-n' }, c.name), cnt)));
     if (c.id === 'network') cnt.textContent = roots.find(r => r.kind === 'network') ? 'Connected' : 'Not connected';

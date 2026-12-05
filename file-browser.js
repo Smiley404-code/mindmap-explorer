@@ -3,9 +3,9 @@
 import { h, $, $$, icon, ico, fmtSize, fmtDate, fmtDur, toast, uid, menu, modal, confirmDialog, kindOf, KIND_COLOR, extOf, promptDialog } from './util.js';
 import { settings, setSetting, on, emit } from './state.js';
 import { roots, getFS, collectionItems, COLLECTIONS, isHiddenName, ensurePermission, isFavorite, toggleFavorite, buildIndex, invalidateIndex, rootStats } from './storage-manager.js';
-import { clipboard, setClipboard, pasteInto, createFolder, createFile, renameEntry, duplicate, deleteEntries, restoreEntries, zipEntries, extractZip, shareEntries, transferEntries } from './file-operations.js';
+import { clipboard, setClipboard, pasteInto, createFolder, createFile, renameEntry, duplicate, deleteEntries, restoreEntries, zipEntries, extractZip, shareEntries, transferEntries, clearClipboard, undoLast, undoStack, batchRename, showProperties, folderSize, invertSelection, selectByKind, selectByExt } from './file-operations.js';
 import { thumbBox, openViewer } from './media-preview.js';
-import { parentPath, joinPath } from './fs.js';
+import { parentPath, joinPath, nativePlugin } from './fs.js';
 
 let dragPayload = null;
 const KIND_FILTERS = [['all', 'All'], ['folder', 'Folders'], ['image', 'Images'], ['video', 'Videos'], ['audio', 'Audio'], ['doc', 'Documents'], ['pdf', 'PDF'], ['archive', 'Archives'], ['apk', 'APK']];
@@ -81,6 +81,7 @@ export function createWorkspace(container) {
   on('roots', () => { ws.panes.forEach(p => p.tabs.forEach(t => { if (t.loc.type === 'dir' && !getFS(t.loc.root)) { t.loc = { type: 'home' }; t.hist = [t.loc]; t.hi = 0; t.raw = []; t.sel.clear(); t.notice = 'The storage you were viewing was disconnected.'; } })); fullRender(); });
   on('settings', e => { if (['sortBy', 'sortDir', 'foldersFirst', 'viewMode', 'showHidden'].includes(e.detail.key)) { ws.panes.forEach(p => p.tabs.forEach(t => { if (e.detail.key === 'viewMode') t.view = settings.viewMode; if (e.detail.key === 'showHidden') t.raw && load(t, true); else t.raw && applyView(t); })); fullRender(); } });
   on('clipboard', () => { fullRender(); });
+  on('undo', () => { ws.render && ws.render(); });
 
   // ---------- rendering ----------
   function paneRender(tab) {
@@ -159,6 +160,8 @@ export function createWorkspace(container) {
         h('button', { class: 'ib sm', title: 'Sort', 'aria-label': 'Sort', html: icon('sort', 16), onclick: e => menu(e.currentTarget, [...SORTS.map(([k, n]) => ({ label: (settings.sortBy === k ? '\u2713 ' : '') + n, run: () => setSetting('sortBy', k) })), '-', { label: settings.sortDir === 1 ? 'Ascending \u2713' : 'Ascending', run: () => setSetting('sortDir', 1) }, { label: settings.sortDir === -1 ? 'Descending \u2713' : 'Descending', run: () => setSetting('sortDir', -1) }, { label: (settings.foldersFirst ? '\u2713 ' : '') + 'Folders first', run: () => setSetting('foldersFirst', !settings.foldersFirst) }]) }),
         vbtn('large', 'grid2', 'Large thumbnails'), vbtn('medium', 'grid', 'Medium thumbnails'), vbtn('list', 'list', 'Detailed list'),
         canWrite && h('button', { class: 'ib sm', title: 'New', 'aria-label': 'New folder or file', html: icon('plus', 16), onclick: e => menu(e.currentTarget, [{ label: 'New folder', icon: 'folder_plus', run: () => createFolder(loc.root, loc.path) }, { label: 'New file', icon: 'file_plus', run: () => createFile(loc.root, loc.path) }]) }),
+        undoStack.length > 0 && h('button', { class: 'ib sm', title: 'Undo: ' + undoStack[undoStack.length - 1].label + ' (Ctrl+Z)', 'aria-label': 'Undo', html: icon('back', 16), onclick: () => undoLast() }),
+        pasteN > 0 && h('span', { class: 'clip-ind ' + clipboard.mode, title: pasteN + ' item(s) waiting to be pasted' }, h('b', {}, clipboard.mode === 'cut' ? 'CUT' : 'COPY'), ' ' + pasteN, h('button', { class: 'ib xs', 'aria-label': 'Clear clipboard', html: icon('x', 12), onclick: () => { clearClipboard(); toast('Clipboard cleared', 'info', 1200); } })),
         canWrite && pasteN > 0 && h('button', { class: 'btn sm primary', title: (clipboard.mode === 'cut' ? 'Move' : 'Copy') + ' ' + pasteN + ' item(s) here', onclick: () => pasteInto(loc.root, loc.path) }, h('span', { html: icon('paste', 14) }), 'Paste ' + pasteN)));
   }
   function statusBar(tab) {
@@ -213,7 +216,17 @@ export function createWorkspace(container) {
     tab._refresh = () => render();
     layout();
     if (typeof tab.scroll === 'string' && tab.scroll.startsWith('idx:')) { const i = +tab.scroll.slice(4); vs.scrollTop = Math.max(0, Math.floor(i / cols) * rowH - 60); tab.scroll = vs.scrollTop; } else vs.scrollTop = tab.scroll || 0;
-    vs.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); selectAll(tab); } else if (e.key === 'Delete' && tab.sel.size) doDelete(tab); else if (e.key === 'F2' && tab.sel.size === 1) doRename(tab); else if ((e.ctrlKey || e.metaKey) && e.key === 'c') doCopy(tab, 'copy'); else if ((e.ctrlKey || e.metaKey) && e.key === 'x') doCopy(tab, 'cut'); else if ((e.ctrlKey || e.metaKey) && e.key === 'v' && tab.loc.type === 'dir') pasteInto(tab.loc.root, tab.loc.path); });
+    vs.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); selectAll(tab); } else if (e.key === 'Delete' && tab.sel.size) doDelete(tab); else if (e.key === 'F2' && tab.sel.size) doRename(tab); else if ((e.ctrlKey || e.metaKey) && e.key === 'c') doCopy(tab, 'copy'); else if ((e.ctrlKey || e.metaKey) && e.key === 'x') doCopy(tab, 'cut'); else if ((e.ctrlKey || e.metaKey) && e.key === 'v' && tab.loc.type === 'dir') pasteInto(tab.loc.root, tab.loc.path); });
+    vs.addEventListener('pointerdown', ev => { // desktop drag-selection rectangle on empty space
+      if (ev.pointerType !== 'mouse' || ev.button !== 0 || (ev.target !== vs && ev.target !== spacer)) return;
+      const vr = vs.getBoundingClientRect(), x0 = ev.clientX - vr.left + vs.scrollLeft, y0 = ev.clientY - vr.top + vs.scrollTop, base = (ev.ctrlKey || ev.metaKey) ? new Set(tab.sel) : new Set(); let box = null, moved = false;
+      const mv = e2 => { const x1 = e2.clientX - vr.left + vs.scrollLeft, y1 = e2.clientY - vr.top + vs.scrollTop; if (!moved && Math.hypot(x1 - x0, y1 - y0) < 5) return; moved = true;
+        if (!box) { box = h('div', { class: 'rubber' }); vs.append(box); } const L = Math.min(x0, x1), T = Math.min(y0, y1), W = Math.abs(x1 - x0), H = Math.abs(y1 - y0); Object.assign(box.style, { left: L + 'px', top: T + 'px', width: W + 'px', height: H + 'px' });
+        const sel = new Set(base); tab.items.forEach((it, i) => { const c = list ? 0 : i % cols, r = list ? i : Math.floor(i / cols), ix = list ? 0 : gap + c * ((cw - gap) / cols), iy = list ? r * rowH : gap + r * rowH, iw = list ? cw : (cw - gap) / cols - gap, ih = list ? LIST_H - 4 : cfg.h; if (ix < L + W && ix + iw > L && iy < T + H && iy + ih > T) sel.add(it.ref); });
+        tab.sel = sel; render(); };
+      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); box && box.remove(); if (moved) { refreshSel(tab); fullRenderStatus(); } else if (!ev.ctrlKey && tab.sel.size) { tab.sel.clear(); refreshSel(tab); fullRenderStatus(); } };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    });
     vs.addEventListener('contextmenu', e => { if (e.target === vs || e.target === spacer) { e.preventDefault(); if (tab.loc.type === 'dir') menu({ x: e.clientX, y: e.clientY }, [{ label: 'New folder', icon: 'folder_plus', run: () => createFolder(tab.loc.root, tab.loc.path) }, { label: 'New file', icon: 'file_plus', run: () => createFile(tab.loc.root, tab.loc.path) }, clipboard.items.length && { label: 'Paste', icon: 'paste', run: () => pasteInto(tab.loc.root, tab.loc.path) }, { label: 'Select all', icon: 'select', run: () => selectAll(tab) }]); } });
   }
 
@@ -278,7 +291,7 @@ export function createWorkspace(container) {
     const inTrash = tab.loc.type === 'col' && tab.loc.id === 'trash';
     const ok = await deleteEntries(selected(tab), { inTrash }); if (ok) { tab.sel.clear(); }
   }
-  async function doRename(tab) { const e = selected(tab)[0]; if (e && await renameEntry(e)) tab.sel.clear(); }
+  async function doRename(tab) { const s = selected(tab); if (!s.length) return; if (s.length > 1 ? await batchRename(s) : await renameEntry(s[0])) { tab.sel.clear(); refreshSel(tab); fullRenderStatus(); } }
   function otherPanes() { return ws.panes.slice(0, paneCount()).map((p, i) => ({ p, i })).filter(x => x.i !== ws.active); }
   function dest(tab) { return tab.loc.type === 'dir' ? { root: tab.loc.root, path: tab.loc.path } : null; }
   async function copyToOther(tab, i, mode) {
@@ -289,38 +302,75 @@ export function createWorkspace(container) {
     const d = await pickFolder(mode === 'move' ? 'Move to...' : 'Copy to...'); if (!d) return; transferEntries(selected(tab), mode, d.root, d.path); tab.sel.clear(); refreshSel(tab);
   }
   function ctxMenu(anchor, tab) { menu(anchor, actionItems(tab, true)); }
+  async function doCompress(tab, s) {
+    let m; const fmt = h('select', { class: 'input' }, h('option', { value: 'zip' }, 'ZIP'), h('option', { value: 'tar' }, 'TAR'), h('option', { value: 'tar.gz' }, 'TAR.GZ')), lvl = h('select', { class: 'input' }, h('option', { value: '0' }, 'Store (no compression)'), h('option', { value: '1' }, 'Fast'), h('option', { value: '6', selected: true }, 'Normal'), h('option', { value: '9' }, 'Maximum'));
+    const d = { root: s[0].root, path: parentPath(s[0].path) }; const destL = h('div', { class: 'muted small' }, 'Save in: same folder');
+    const go = await new Promise(res => { m = modal([h('h3', {}, 'Compress ' + (s.length === 1 ? s[0].name : s.length + ' items')), h('label', { class: 'muted small' }, 'Format'), fmt, h('label', { class: 'muted small' }, 'Compression level (ZIP)'), lvl, destL,
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: async () => { const p = await pickFolder('Save archive in...'); if (p) { d.root = p.root; d.path = p.path; destL.textContent = 'Save in: ' + (getFS(p.root)?.name || '') + p.path; } } }, 'Choose folder'), h('button', { class: 'btn', onclick: () => { m.close(); res(false); } }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => { m.close(); res(true); } }, 'Compress'))], { onClose: v => v === null && res(false) }); });
+    if (go) zipEntries(s, d.root, d.path, { level: +lvl.value, format: fmt.value });
+  }
+  async function newWindow(one) { const o = otherPanes(); if (paneCount() < 2) ws.setLayout(2); const i = ws.panes.findIndex((p, k) => k !== ws.active && k < paneCount()); ws.openLocation({ type: 'dir', root: one.root, path: one.path }, { pane: i < 0 ? 1 : i }); }
   function actionItems(tab, full) {
     const s = selected(tab); if (!s.length) return []; const one = s.length === 1 ? s[0] : null, trash = tab.loc.type === 'col' && tab.loc.id === 'trash', here = dest(tab);
-    if (trash) return [{ label: 'Restore', icon: 'restore', run: () => restoreEntries(s).then(() => { tab.sel.clear(); }) }, { label: 'Delete permanently', icon: 'trash', danger: true, run: () => doDelete(tab) }];
-    const others = otherPanes();
+    if (trash) return [{ label: 'Restore', icon: 'restore', run: () => restoreEntries(s).then(() => { tab.sel.clear(); }) }, { label: 'Delete permanently', icon: 'trash', danger: true, run: () => doDelete(tab) }, '-', { label: 'Properties', icon: 'other', run: () => showProperties(s.map(e => ({ ...e, root: e.trashRec ? e.trashRec.root : e.root }))) }];
+    const others = otherPanes(), arch = one && /\.(zip|tar|tar\.gz|tgz|7z|rar)$/i.test(one.name);
+    const multi = s.length > 1, sfx = multi ? ' selected' : '';
     return [
-      one && !one.isDir && { label: 'Open', icon: 'play', run: () => openEntry(tab, one) },
-      one && one.isDir && { label: 'Open', icon: 'folder', run: () => openEntry(tab, one) },
+      one && { label: 'Open', icon: one.isDir ? 'folder' : 'play', run: () => openEntry(tab, one) },
+      one && !one.isDir && { label: 'Preview', icon: 'image', run: () => openViewer(tab.items, tab.items.indexOf(one)) },
+      one && !one.isDir && { label: 'Open with...', icon: 'share', run: () => openWith(one) },
       one && one.isDir && { label: 'Open in new tab', icon: 'plus', run: () => ws.openLocation({ type: 'dir', root: one.root, path: one.path }, { newTab: true }) },
-      { label: 'Copy', icon: 'copy', run: () => doCopy(tab, 'copy') }, { label: 'Cut', icon: 'cut', run: () => doCopy(tab, 'cut') },
+      one && one.isDir && { label: 'Open in new window', icon: 'split', run: () => newWindow(one) },
+      '-', { label: 'Copy' + sfx, icon: 'copy', run: () => doCopy(tab, 'copy') }, { label: 'Cut' + sfx, icon: 'cut', run: () => doCopy(tab, 'cut') },
       one && one.isDir && clipboard.items.length && { label: 'Paste into folder', icon: 'paste', run: () => pasteInto(one.root, one.path) },
-      one && { label: 'Rename', icon: 'edit', run: () => doRename(tab) },
-      '-', { label: 'Copy to...', icon: 'copy', run: () => toFolder(tab, 'copy') }, { label: 'Move to...', icon: 'fwd', run: () => toFolder(tab, 'move') },
+      !one && here && clipboard.items.length && { label: 'Paste here', icon: 'paste', run: () => pasteInto(here.root, here.path) },
+      { label: multi ? 'Rename selected in batch...' : 'Rename', icon: 'edit', run: () => doRename(tab) },
+      '-', { label: 'Copy to...', icon: 'copy', run: () => toFolder(tab, 'copy') }, { label: (multi ? 'Move selected' : 'Move to') + '...', icon: 'fwd', run: () => toFolder(tab, 'move') },
       ...others.map(({ i }) => ({ label: `Copy to window ${i + 1}`, icon: 'split', run: () => copyToOther(tab, i, 'copy') })),
       ...others.map(({ i }) => ({ label: `Move to window ${i + 1}`, icon: 'split', run: () => copyToOther(tab, i, 'move') })),
-      '-', { label: 'Duplicate', icon: 'dup', run: () => duplicate(s) },
-      { label: 'Compress to ZIP', icon: 'zip', run: () => zipEntries(s, s[0].root, parentPath(s[0].path)) },
-      one && one.ext === 'zip' && { label: 'Extract here', icon: 'archive', run: () => extractZip(one) },
-      { label: 'Share', icon: 'share', run: () => shareEntries(s) },
+      '-', !multi && { label: 'Duplicate', icon: 'dup', run: () => duplicate(s) }, multi && { label: 'Duplicate selected', icon: 'dup', run: () => duplicate(s) },
+      { label: one ? (one.isDir ? 'Compress folder...' : 'Compress...') : 'Compress selected...', icon: 'zip', run: () => doCompress(tab, s) },
+      arch && { label: 'Extract here', icon: 'archive', run: () => extractZip(one) },
+      arch && { label: 'Extract to...', icon: 'archive', run: async () => { const d = await pickFolder('Extract to...'); d && extractZip({ ...one }, d.path) } },
+      { label: 'Share' + sfx, icon: 'share', run: () => shareEntries(s) },
+      one && one.isDir && { label: 'Calculate folder size', icon: 'chart', run: async () => { toast('Calculating...', 'info', 1200); const r = await folderSize(one); toast(`${one.name}: ${fmtSize(r.size)} in ${r.files} files, ${r.dirs} folders`, 'ok', 6000); } },
+      { label: one ? (one.isDir ? 'Folder properties' : 'Properties') : 'Get combined properties', icon: 'other', run: () => showProperties(s) },
       tab.loc.type === 'col' && one && { label: 'Open file location', icon: 'folder', run: () => ws.reveal(one) },
       one && { label: 'Favorite / unfavorite', icon: 'star', run: async () => toast((await toggleFavorite(one)) ? 'Added to favorites' : 'Removed from favorites', 'ok', 1500) },
-      '-', { label: 'Select all', icon: 'select', run: () => selectAll(tab) }, { label: 'Delete', icon: 'trash', danger: true, run: () => doDelete(tab) }];
+      '-', { label: 'Select all', icon: 'select', run: () => selectAll(tab) }, { label: 'Invert selection', icon: 'select', run: () => { tab.sel = invertSelection(tab.items, tab.sel); refreshSel(tab); fullRenderStatus(); } },
+      one && !one.isDir && { label: `Select all .${one.ext || 'files'}`, icon: 'select', run: () => { tab.sel = selectByExt(tab.items, one.ext); refreshSel(tab); fullRenderStatus(); } },
+      one && { label: 'Select same type', icon: 'select', run: () => { tab.sel = selectByKind(tab.items, one.kind); refreshSel(tab); fullRenderStatus(); } },
+      { label: 'Deselect all', icon: 'x', run: () => { tab.sel.clear(); refreshSel(tab); fullRenderStatus(); } },
+      '-', { label: multi ? 'Delete selected' : 'Delete', icon: 'trash', danger: true, run: () => doDelete(tab) }];
+  }
+  async function openWith(e) {
+    const fs = getFS(e.root); try { if (fs.share) return await fs.share([e]); } catch (err) { return toast('Could not open: ' + err.message, 'err'); }
+    toast('"Open with" needs the Android app. Sharing the file instead.', 'info', 3000); shareEntries([e]);
   }
   function renderFab() {
     toolbarHost.replaceChildren(); const tab = ws.activeTab(); if (!tab || !tab.sel.size) return;
     const s = selected(tab), one = s.length === 1, trash = tab.loc.type === 'col' && tab.loc.id === 'trash';
-    const b = (ic, label, fn, cls = '') => h('button', { class: 'fab-b ' + cls, 'aria-label': label, onclick: fn }, h('span', { html: icon(ic, 18) }), h('span', { class: 'fl' }, label));
+    const b = (ic, label, fn, cls = '') => h('button', { class: 'fab-b ' + cls, 'aria-label': label, disabled: cls === 'off', onclick: fn }, h('span', { html: icon(ic, 18) }), h('span', { class: 'fl' }, label));
     const bar = h('div', { class: 'fab-bar glass' }, h('button', { class: 'ib sm', 'aria-label': 'Clear selection', html: icon('x', 16), onclick: () => { tab.sel.clear(); refreshSel(tab); fullRenderStatus(); } }), h('span', { class: 'fab-n' }, s.length + ' selected'),
       ...(trash ? [b('restore', 'Restore', () => restoreEntries(s).then(() => tab.sel.clear())), b('trash', 'Delete', () => doDelete(tab), 'danger')] :
-        [b('copy', 'Copy', () => doCopy(tab, 'copy')), b('cut', 'Cut', () => doCopy(tab, 'cut')), one && b('edit', 'Rename', () => doRename(tab)), b('share', 'Share', () => shareEntries(s)), b('trash', 'Delete', () => doDelete(tab), 'danger')]),
+        [b('copy', 'Copy', () => doCopy(tab, 'copy')), b('cut', 'Cut', () => doCopy(tab, 'cut')), b('paste', 'Paste', () => { const d = one && s[0].isDir ? s[0] : dest(tab); d && pasteInto(d.root, d.path); }, clipboard.items.length && dest(tab) ? '' : 'off'), b('fwd', 'Move', () => toFolder(tab, 'move')), b('share', 'Share', () => shareEntries(s)), b('edit', one ? 'Rename' : 'Rename ' + s.length, () => doRename(tab)), b('trash', 'Delete', () => doDelete(tab), 'danger')]),
       h('button', { class: 'ib sm', 'aria-label': 'More actions', html: icon('more', 18), onclick: e => menu(e.currentTarget, actionItems(tab, true)) }));
     toolbarHost.append(bar);
   }
+  // global shortcuts: Ctrl+Z undo, Ctrl+Shift+N new folder, Ctrl+F search, Ctrl+(Shift+)Tab switch tabs, Esc clears selection
+  if (!window.__mmKeys) { window.__mmKeys = true; document.addEventListener('keydown', e => {
+    const t = e.target; if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return; if (!document.querySelector('.pane') || document.querySelector('.modal-bg,.viewer')) return;
+    const tab = ws.activeTab(), ctrl = e.ctrlKey || e.metaKey; if (!tab) return;
+    if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); undoLast(); }
+    else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); tab.loc.type === 'dir' && createFolder(tab.loc.root, tab.loc.path); }
+    else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); const f = document.querySelector('.pane.active .filter') || document.querySelector('.filter'); f && f.focus(); }
+    else if (ctrl && e.key === 'Tab') { e.preventDefault(); const p = ws.activePane(); p.at = (p.at + (e.shiftKey ? -1 : 1) + p.tabs.length) % p.tabs.length; load(curTab(p)).then(fullRender); }
+    else if (e.key === 'Escape' && tab.sel.size) { tab.sel.clear(); refreshSel(tab); fullRenderStatus(); }
+    else if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(tab); }
+    else if (ctrl && e.key.toLowerCase() === 'c') doCopy(tab, 'copy'); else if (ctrl && e.key.toLowerCase() === 'x') doCopy(tab, 'cut');
+    else if (ctrl && e.key.toLowerCase() === 'v' && tab.loc.type === 'dir') pasteInto(tab.loc.root, tab.loc.path);
+    else if (e.key === 'Delete' && tab.sel.size) doDelete(tab); else if (e.key === 'F2' && tab.sel.size) doRename(tab);
+  }); }
   ws.selectAllActive = () => { const t = ws.activeTab(); t && selectAll(t); };
   ws.render = fullRender;
   return ws;

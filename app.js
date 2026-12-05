@@ -10,15 +10,20 @@ import { renderGallery } from './gallery.js';
 import { renderAnalyzer } from './analyzer.js';
 import { renderSettings } from './settings.js';
 import { initUSB, demoPlug } from './usb-manager.js';
-import { transfers, pauseJob, resumeJob, cancelJob, dismissJob, activeTransfers } from './file-operations.js';
+import { transfers, pauseJob, resumeJob, cancelJob, dismissJob, activeTransfers, retryJob, history, undoLast, undoStack, recoverInterrupted } from './file-operations.js';
 import { nativePlugin } from './fs.js';
 
 const NAV = [['dashboard', 'Home', 'home'], ['mindmap', 'Mind-map', 'mindmap'], ['files', 'Files', 'folder'], ['gallery', 'Media', 'gallery'], ['analyzer', 'Analyze', 'chart'], ['settings', 'Settings', 'settings']];
 let view = 'dashboard', ws, mm, mmHost, filesHost;
 const main = () => $('#main');
 
+function moveLens() {
+  for (const host of ['#bottom', '#side']) { const bar = $(host); if (!bar) continue; const on = bar.querySelector('.nav-b.on'); let l = bar.querySelector('.nav-lens'); if (!l) { l = h('i', { class: 'nav-lens' }); bar.prepend(l); }
+    if (!on || !bar.offsetWidth) { l.style.opacity = 0; continue; } l.style.opacity = 1; const a = bar.getBoundingClientRect(), r = on.getBoundingClientRect(); l.style.left = '0'; l.style.top = '0'; l.style.width = r.width + 'px'; l.style.height = r.height + 'px'; l.style.transform = `translate(${r.left - a.left - bar.clientLeft}px,${r.top - a.top - bar.clientTop}px)`; }
+}
+addEventListener('resize', () => requestAnimationFrame(moveLens)); setInterval(moveLens, 1500);
 function nav(v, opts) {
-  view = v; $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';
+  view = v; requestAnimationFrame(() => requestAnimationFrame(moveLens)); $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';
   const m = main(); m.dataset.view = v;
   [...m.children].forEach(c => c.hidden = true);
   const host = (id) => { let e = document.getElementById('v-' + id); if (!e) { e = h('div', { id: 'v-' + id, class: 'view' }); m.append(e); } e.hidden = false; return e; };
@@ -57,16 +62,23 @@ function buildShell() {
 }
 function syncWin() { $$('[data-win]').forEach(b => b.classList.toggle('on', +b.dataset.win === (ws ? ws.layout : settings.windows))); }
 
+function showHistory() {
+  const rows = history.length ? history.map(j => h('div', { class: 'hist ' + j.status }, h('div', { class: 'xf-t' }, j.label), h('div', { class: 'muted small' }, `${j.op.toUpperCase()} \u00B7 ${j.src} \u2192 ${j.dst} \u00B7 ${new Date(j.at).toLocaleString()}`),
+    h('div', { class: 'small ' + (j.status === 'done' ? 'ok-t' : 'err-t') }, j.status === 'done' ? 'Completed' : j.status === 'cancelled' ? 'Cancelled' : j.status === 'interrupted' ? 'Interrupted: ' + j.error : 'Failed: ' + (j.error || j.errors.join('; '))))) : [h('div', { class: 'muted pad' }, 'No transfers yet.')];
+  let m; m = modal([h('h3', {}, 'Transfer history'), h('div', { class: 'hist-list' }, ...rows), h('div', { class: 'modal-actions' }, h('button', { class: 'btn primary', onclick: () => m.close() }, 'Close'))]);
+}
 // ---------- transfers panel ----------
 let xraf; function renderXfer() {
   const box = $('#xfer'); if (!box) return; const act = activeTransfers().length;
   $('#xferBtn').innerHTML = icon('download', 18) + (act ? `<i class="dot">${act}</i>` : '');
-  if (!transfers.length) { box.classList.remove('open', 'has'); return; } box.classList.add('has'); if (act && !box._seen) { box.classList.add('open'); box._seen = 1; } if (!act) box._seen = 0;
-  box.replaceChildren(h('div', { class: 'xf-h' }, h('b', {}, 'Transfers'), h('button', { class: 'ib sm', 'aria-label': 'Close panel', html: icon('x', 14), onclick: () => box.classList.remove('open') })),
+  box.classList.add('has'); if (act && !box._seen) { box.classList.add('open'); box._seen = 1; } if (!act) box._seen = 0;
+  box.replaceChildren(h('div', { class: 'xf-h' }, h('b', {}, 'Transfers'), h('span', { class: 'xf-hb' }, undoStack.length > 0 && h('button', { class: 'btn sm', onclick: () => undoLast() }, 'Undo ' + undoStack[undoStack.length - 1].label.slice(0, 18)), h('button', { class: 'btn sm', onclick: showHistory }, 'History')), h('button', { class: 'ib sm', 'aria-label': 'Close panel', html: icon('x', 14), onclick: () => box.classList.remove('open') })),
+    !transfers.length && h('div', { class: 'muted small pad' }, 'No active transfers.'),
     ...transfers.slice(0, 6).map(t => { const pct = Math.min(100, Math.round(t.done / t.total * 100)); const eta = t.speed > 0 ? (t.total - t.done) / t.speed : Infinity;
-      return h('div', { class: 'xf ' + t.status }, h('div', { class: 'xf-t' }, t.label), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
+      return h('div', { class: 'xf ' + t.status }, h('div', { class: 'xf-t' }, t.label), h('div', { class: 'muted small xf-p' }, `${t.op.toUpperCase()} \u00B7 ${t.srcLabel || ''} \u2192 ${t.dstLabel || ''} \u00B7 ${t.nFiles || 1} item(s)`), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
         h('div', { class: 'xf-m muted small' }, t.status === 'running' || t.status === 'paused' ? `${pct}% \u00B7 ${t.status === 'paused' ? 'paused' : fmtSize(t.speed) + '/s \u00B7 ' + fmtEta(eta) + ' left'}${t.current ? ' \u00B7 ' + t.current.slice(0, 22) : ''}` : t.status === 'done' ? 'Completed' : t.status === 'cancelled' ? 'Cancelled' + (t.error ? ': ' + t.error : '') : 'Error: ' + (t.error || 'failed')),
         h('div', { class: 'xf-b' }, (t.status === 'running') && h('button', { class: 'ib sm', 'aria-label': 'Pause', html: icon('pause', 14), onclick: () => pauseJob(t) }), t.status === 'paused' && h('button', { class: 'ib sm', 'aria-label': 'Resume', html: icon('play', 14), onclick: () => resumeJob(t) }),
+          t.status === 'error' && t.retry && t.failed && t.failed.size > 0 && h('button', { class: 'btn sm', onclick: () => retryJob(t) }, 'Retry failed'), t.dstLoc && t.status !== 'running' && t.status !== 'paused' && h('button', { class: 'btn sm', onclick: () => openLoc({ type: 'dir', root: t.dstLoc.root, path: t.dstLoc.path }) }, 'Open folder'),
           (t.status === 'running' || t.status === 'paused') ? h('button', { class: 'ib sm', 'aria-label': 'Cancel', html: icon('x', 14), onclick: () => cancelJob(t) }) : h('button', { class: 'ib sm', 'aria-label': 'Dismiss', html: icon('x', 14), onclick: () => dismissJob(t) })));
     }));
 }
@@ -95,7 +107,7 @@ async function chooseMode() {
 async function boot() {
   await loadSettings(); buildShell();
   if (!settings.mode) await chooseMode();
-  await initStorage(); initUSB();
+  await initStorage(); initUSB(); recoverInterrupted();
   on('usb', e => { if (e.detail.attached && settings.usbAutoOpen && mm) mm.relayout(); });
   const Cap = window.Capacitor; if (Cap && Cap.Plugins && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!handleBack()) Cap.Plugins.App.exitApp(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') handleBack(); });

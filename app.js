@@ -18,13 +18,33 @@ const NAV = [['dashboard', 'Home', 'home'], ['mindmap', 'Mind-map', 'mindmap'], 
 let view = 'dashboard', ws, mm, mmHost, filesHost;
 const main = () => $('#main');
 
+let lensDrag = null;
 function moveLens() {
   for (const host of ['#bottom', '#side']) { const bar = $(host); if (!bar) continue; const on = bar.querySelector('.nav-b.on'); let l = bar.querySelector('.nav-lens'); if (!l) { l = h('i', { class: 'nav-lens' }); bar.prepend(l); }
-    if (!on || !bar.offsetWidth) { l.style.opacity = 0; continue; } l.style.opacity = 1; const a = bar.getBoundingClientRect(), r = on.getBoundingClientRect(); l.style.left = '0'; l.style.top = '0'; l.style.width = r.width + 'px'; l.style.height = r.height + 'px'; l.style.transform = `translate(${r.left - a.left - bar.clientLeft}px,${r.top - a.top - bar.clientTop}px)`; }
+    if (!on || !bar.offsetWidth) { l.style.opacity = 0; continue; } l.style.opacity = 1; const a = bar.getBoundingClientRect(), r = on.getBoundingClientRect(); l.style.left = '0'; l.style.top = '0'; l.style.width = r.width + 'px'; l.style.height = r.height + 'px'; if (lensDrag && host === '#bottom') continue; const tx = r.left - a.left - bar.clientLeft; if (l._tx != null && Math.abs(tx - l._tx) > 2) { l.style.setProperty('--lgd', Math.min(1.7, 1 + Math.abs(tx - l._tx) / 260)); l.classList.remove('lg-move'); void l.offsetWidth; l.classList.add('lg-move'); } l._tx = tx; l.style.transform = `translate(${tx}px,${r.top - a.top - bar.clientTop}px)`; }
 }
 addEventListener('resize', () => requestAnimationFrame(moveLens)); setInterval(moveLens, 1500);
 document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('button,.btn,.chip,.ib,.act-b,.nav-b,.pick-item'); if (!b) return; const r = b.getBoundingClientRect(); b.style.setProperty('--mx', ((ev.clientX - r.left) / r.width * 100) + '%'); b.style.setProperty('--my', ((ev.clientY - r.top) / r.height * 100) + '%'); }, true);
-function lensPulse() { const l = document.querySelector('.nav-lens'); if (!l) return; l.classList.remove('lg-move'); void l.offsetWidth; l.classList.add('lg-move'); }
+function lensPulse() {}
+(function lensDragInit() {
+  const bar = () => document.querySelector('#bottom');
+  addEventListener('pointerdown', ev => { const b = bar(); if (!b || !b.contains(ev.target) || !b.offsetWidth) return; lensDrag = { x0: ev.clientX, id: ev.pointerId, on: false, lens: b.querySelector('.nav-lens') }; });
+  addEventListener('pointermove', ev => {
+    const d = lensDrag, b = bar(); if (!d || !b || ev.pointerId !== d.id) return;
+    if (!d.on) { if (Math.abs(ev.clientX - d.x0) < 8) return; d.on = true; d.lens.style.transition = 'none'; d.lens.classList.add('lg-hold'); }
+    const a = b.getBoundingClientRect(), w = d.lens.offsetWidth, top = parseFloat((d.lens.style.transform.match(/,\s*([-\d.]+)px/) || [0, 0])[1]);
+    const x = Math.max(0, Math.min(a.width - w - 2 * b.clientLeft, ev.clientX - a.left - w / 2));
+    d.lens.style.transform = `translate(${x}px,${top}px)`; d.cx = x + w / 2 + a.left;
+  });
+  const up = ev => {
+    const d = lensDrag; lensDrag = null; if (!d || !d.on) return;
+    d.lens.style.transition = ''; d.lens.classList.remove('lg-hold');
+    let best = null, bd = 1e9; document.querySelectorAll('#bottom .nav-b').forEach(nb => { const r = nb.getBoundingClientRect(), c = r.left + r.width / 2, dd = Math.abs(c - d.cx); if (dd < bd) { bd = dd; best = nb; } });
+    const swallow = e => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => removeEventListener('click', swallow, true), 400);
+    if (best && best.dataset.nav) { if (best.dataset.nav === view) moveLens(); else nav(best.dataset.nav); } else moveLens();
+  };
+  addEventListener('pointerup', up); addEventListener('pointercancel', up);
+})();
 function nav(v, opts) {
   lensPulse();
   view = v; requestAnimationFrame(() => requestAnimationFrame(moveLens)); $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';

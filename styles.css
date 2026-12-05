@@ -267,3 +267,10 @@ html:not([data-style=android]) .nav-lens{background:radial-gradient(120% 140% at
 @keyframes lgStretch{0%{filter:blur(0)}30%{filter:blur(1px);scale:1.22 .86}100%{filter:blur(0);scale:1 1}}
 #bottom:active .nav-lens{scale:1.12}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01s!important}}
+
+#bottom{touch-action:none}
+.nav-lens.lg-hold{scale:1.2 1.12;filter:blur(.6px)}
+.nav-lens{transition:transform .65s var(--lg-spring),width .5s var(--lg-spring),height .5s var(--lg-spring),scale .3s}
+@keyframes lgStretch{0%{filter:blur(0)}25%{filter:blur(1.2px);scale:var(--lgd,1.25) .84}100%{filter:blur(0);scale:1 1}}
+#bottom .nav-b:active,#side .nav-b:active{transform:none;background-image:none;box-shadow:none}
+#bottom .nav-b:active>*{filter:none;opacity:1}

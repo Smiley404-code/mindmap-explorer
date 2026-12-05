@@ -3,12 +3,12 @@
 import { h, $, icon, iconInner, fmtSize, toast, KIND_COLOR, kindOf, sleep } from './util.js';
 import { settings, setSetting, on } from './state.js';
 import { roots, getFS, rootStats, isHiddenName, buildIndex, ensurePermission } from './storage-manager.js';
-import { openViewer } from './media-preview.js';
+import { openViewer, getThumb } from './media-preview.js';
 import * as OPS from './file-operations.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-const MAX_FILES = 12, DW = 178, DH = 48, FW = 156, FH = 34;
+const MAX_FILES = 12, DW = 178, DH = 48, FW = 178, FH = 62;
 const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + '\u2026' : s;
 
 export function createMindMap(container, { onOpenFolder }) {
@@ -29,7 +29,8 @@ export function createMindMap(container, { onOpenFolder }) {
     ctl('zoomin', 'Zoom in', () => zoomBy(1.25)), ctl('zoomout', 'Zoom out', () => zoomBy(.8)), ctl('max', 'Fit to screen', () => fit()), ...layBtns.map(x => x[1]),
     ctl('min', 'Collapse all', () => { ALL.kids.forEach(collapseRec); relayout(); fit(); }));
   const acts = h('div', { class: 'mm-actions glass', hidden: true, role: 'toolbar', 'aria-label': 'Folder actions' });
-  const wrap = h('div', { class: 'mm-wrap' }, svg, bar, acts, mini, info, h('div', { class: 'mm-hint muted' }, 'Tap a node to expand. Drag to pan, pinch or scroll to zoom.'));
+  const dock = h('div', { class: 'mm-dock' }, acts, bar);
+  const wrap = h('div', { class: 'mm-wrap' }, svg, dock, mini, info, h('div', { class: 'mm-hint muted' }, 'Tap a node to expand. Drag to pan, pinch or scroll to zoom.'));
   container.replaceChildren(wrap);
 
   // ---------- data ----------
@@ -83,7 +84,7 @@ export function createMindMap(container, { onOpenFolder }) {
       const place = (v, a0, a1) => { const a = (a0 + a1) / 2; v.ang = a; v.cx = Math.cos(a) * R[v.depth]; v.cy = Math.sin(a) * R[v.depth]; let acc = a0; for (const k of v.kids) { const span = (a1 - a0) * k.leaves / v.leaves; place(k, acc, acc + span); acc += span; } };
       place(tree, -Math.PI / 2, Math.PI * 1.5);
     } else {
-      const horiz = mode === 'horizontal', slot = horiz ? 54 : 190, step = horiz ? 270 : 120;
+      const horiz = mode === 'horizontal', slot = horiz ? 70 : 190, step = horiz ? 270 : 120;
       const span = v => v.span = v.kids.length ? v.kids.reduce((a, k) => a + span(k), 0) : slot; span(tree);
       const place = (v, off) => { let o = off; v.kids.forEach(k => { place(k, o); o += k.span; }); const pos = v.kids.length ? (v.kids[0].pos + v.kids[v.kids.length - 1].pos) / 2 : off + slot / 2; v.pos = pos; if (horiz) { v.cx = v.depth * step; v.cy = pos; } else { v.cx = pos; v.cy = v.depth * step; } };
       place(tree, 0);
@@ -100,7 +101,19 @@ export function createMindMap(container, { onOpenFolder }) {
     const ic = sv('svg', { x: -w / 2 + 12, y: -9, width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     ic.innerHTML = iconInner(n.id === 'ALL' ? 'mindmap' : n.kind === 'root' ? (n.rootKind === 'usb' ? 'usb' : n.rootKind === 'sd' ? 'sd' : n.rootKind === 'network' ? 'network' : 'hdd') : n.more ? 'more' : n.kind === 'folder' ? 'folder' : n.kind);
     const t = sv('text', { x: -w / 2 + 36, y: n.isDir ? -3 : 4, class: 'mn-t' }), sub = sv('text', { x: -w / 2 + 36, y: 12, class: 'mn-s' });
-    g.append(rect, bar, ic, t); if (n.isDir) g.append(sub);
+    if (n.isDir) g.append(rect, bar, ic, t, sub);
+    else if (n.more) { t.setAttribute('y', 4); g.append(rect, bar, ic, t); }
+    else {
+      g.append(rect, bar); t.setAttribute('x', -w / 2 + 66); t.setAttribute('y', -4); sub.setAttribute('x', -w / 2 + 66); sub.setAttribute('y', 13);
+      const T = 48, tx = -w / 2 + 10, ty = -T / 2, tile = sv('rect', { x: tx, y: ty, width: T, height: T, rx: 9, fill: col, 'fill-opacity': .16, stroke: col, 'stroke-opacity': .5 });
+      const ext = sv('text', { x: tx + T / 2, y: 5, class: 'mn-ext', 'text-anchor': 'middle', fill: col }); ext.textContent = (n.entry.ext || n.kind || '').slice(0, 4).toUpperCase();
+      g.append(tile, ext, t, sub);
+      if (n.kind === 'image' || n.kind === 'video' || n.kind === 'apk') {
+        getThumb(n.entry, 128).then(th => { if (!th) return;
+          const im = sv('image', { x: tx, y: ty, width: T, height: T, preserveAspectRatio: 'xMidYMid slice', href: th.url }); im.setAttribute('clip-path', 'inset(0 round 9px)'); im.style.clipPath = 'inset(0 round 9px)'; g.insertBefore(im, t); ext.setAttribute('visibility', 'hidden');
+          if (n.kind === 'video') { const pb = sv('path', { d: `M${tx + T / 2 - 5} ${-7}l12 7l-12 7z`, fill: '#fff', 'fill-opacity': .9 }); g.insertBefore(pb, t); } }).catch(() => {});
+      }
+    }
     g._p = { t, sub, rect, w, hh }; if (n.isDir) { const b = sv('g', { class: 'mn-x' }); b.append(sv('circle', { cx: w / 2, cy: 0, r: 9 }), sv('path', { class: 'mn-xp', d: '' })); g.append(b); g._p.x = b; }
     g.addEventListener('click', ev => { ev.stopPropagation(); if (moved) return; onNode(n); });
     g.addEventListener('dblclick', ev => { ev.stopPropagation(); if (n.isDir && n.id !== 'ALL') onOpenFolder(n.entry); });
@@ -114,7 +127,7 @@ export function createMindMap(container, { onOpenFolder }) {
       if (n.err) parts.push('error'); else if (n.loading) parts.push('loading...'); else { if (c) parts.push(`${c.folders} dir \u00B7 ${c.files} files`); if (n.size != null) parts.push(fmtSize(n.size)); }
       p.sub.textContent = clip(parts.join(' \u00B7 ') || (n.kind === 'root' ? 'tap to open' : 'tap to expand'), 26);
       const open = n.expanded; p.x.querySelector('.mn-xp').setAttribute('d', open ? `M${p.w / 2 - 4} 0h8` : `M${p.w / 2 - 4} 0h8M${p.w / 2} -4v8`);
-    } else if (n.size != null && !n.more) p.t.textContent = clip(n.name, 15) + '  ' + fmtSize(n.size);
+    } else if (!n.more) { p.t.textContent = clip(n.name, 16); p.sub.textContent = [n.size != null ? fmtSize(n.size) : '', (n.entry.ext || '').toUpperCase()].filter(Boolean).join(' \u00B7 '); }
     g.classList.toggle('sel', selected === n.id); g.classList.toggle('hl', hl.has(n.id)); g.classList.toggle('tg', target === n.id); g.classList.toggle('expanded', !!n.expanded); g.classList.toggle('loading', !!n.loading);
   }
   function linkPath(a, b) {
@@ -139,7 +152,7 @@ export function createMindMap(container, { onOpenFolder }) {
   }
   function applyView() { vp.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; drawMini(); }
   function bounds() { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const v of order) { const [w, hh] = sizeOf(v.n); x0 = Math.min(x0, v.cx - w / 2); x1 = Math.max(x1, v.cx + w / 2); y0 = Math.min(y0, v.cy - hh / 2); y1 = Math.max(y1, v.cy + hh / 2); } return { x0, y0, x1, y1 }; }
-  function fit() { const r = svg.getBoundingClientRect(), b = bounds(), pad = 50; r.height -= 60; if (!isFinite(b.x0)) return; const k = Math.min(1.1, Math.max(.08, Math.min((r.width - pad * 2) / (b.x1 - b.x0), (r.height - pad * 2) / (b.y1 - b.y0)))); view.k = k; view.x = r.width / 2 - ((b.x0 + b.x1) / 2) * k; view.y = r.height / 2 + 60 - ((b.y0 + b.y1) / 2) * k; vp.style.transition = settings.animations ? 'transform .35s ease' : 'none'; applyView(); setTimeout(() => vp.style.transition = 'none', 400); }
+  function fit() { const r = svg.getBoundingClientRect(), b = bounds(), pad = 50; r.height -= 150; if (!isFinite(b.x0)) return; const k = Math.min(1.1, Math.max(.08, Math.min((r.width - pad * 2) / (b.x1 - b.x0), (r.height - pad * 2) / (b.y1 - b.y0)))); view.k = k; view.x = r.width / 2 - ((b.x0 + b.x1) / 2) * k; view.y = r.height / 2 + 10 - ((b.y0 + b.y1) / 2) * k; vp.style.transition = settings.animations ? 'transform .35s ease' : 'none'; applyView(); setTimeout(() => vp.style.transition = 'none', 400); }
   function centerOn(id, k) { const v = order.find(x => x.n.id === id); if (!v) return; const r = svg.getBoundingClientRect(); view.k = k || Math.max(view.k, .9); view.x = r.width / 2 - v.cx * view.k; view.y = r.height / 2 - v.cy * view.k; vp.style.transition = settings.animations ? 'transform .45s ease' : 'none'; applyView(); setTimeout(() => vp.style.transition = 'none', 500); }
   function zoomBy(f, cx, cy) { const r = svg.getBoundingClientRect(); cx ??= r.width / 2; cy ??= r.height / 2; const nk = Math.max(.05, Math.min(3, view.k * f)); view.x = cx - (cx - view.x) * (nk / view.k); view.y = cy - (cy - view.y) * (nk / view.k); view.k = nk; applyView(); }
 
@@ -177,7 +190,7 @@ export function createMindMap(container, { onOpenFolder }) {
       b('plus', 'New folder', () => OPS.createFolder(n.root, n.path), !n.isDir),
       b('trash', 'Delete', () => OPS.deleteEntries([e]), isRoot, 'danger'),
       b('info', 'Details', () => OPS.showProperties([e])),
-      n.isDir ? b('folder', 'Open', () => onOpenFolder(e)) : null, cbTag);
+      ...[n.isDir ? b('folder', 'Open', () => onOpenFolder(e)) : null, cbTag].filter(Boolean));
     acts.hidden = false;
   }
   on('clipboard', () => { const n = selNode(); if (n) renderActs(n); });

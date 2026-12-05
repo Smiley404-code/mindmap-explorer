@@ -1,5 +1,5 @@
 // Settings UI and backup (export/import of preferences, favorites and trash records).
-import { checkUpdate } from './ota.js';
+import { checkUpdate, APK_BUILD } from './ota.js';
 import { h, icon, toast, confirmDialog } from './util.js';
 import { settings, setSetting, DEFAULTS, meta, emit } from './state.js';
 import { roots, addWebFolder, removeWebFolder, initStorage, refreshNativeRoots } from './storage-manager.js';
@@ -37,5 +37,5 @@ export function renderSettings(host, { remode }) {
     sec('Backup', row('Export settings backup', 'Settings, favorites and trash records as a JSON file', h('button', { class: 'btn sm', onclick: async () => { const data = { v: 1, settings, favorites: await meta.get('favorites', []), trash: await meta.get('trash', []) }; const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })), download: 'mindmap-explorer-backup.json' }); document.body.append(a); a.click(); a.remove(); } }, 'Export')),
       row('Restore from backup', null, h('button', { class: 'btn sm', onclick: () => { const i = h('input', { type: 'file', accept: '.json' }); i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) for (const k of Object.keys(DEFAULTS)) if (k in d.settings && k !== 'mode') await setSetting(k, d.settings[k]); if (d.favorites) await meta.set('favorites', d.favorites); if (d.trash) await meta.set('trash', d.trash); toast('Backup restored', 'ok'); emit('favorites'); } catch { toast('That is not a valid backup file.', 'err'); } }; i.click(); } }, 'Restore')),
       row('Clear thumbnail cache', null, h('button', { class: 'btn sm', onclick: () => { clearThumbs(); toast('Cache cleared', 'ok'); } }, 'Clear'))),
-    h('div', { class: 'muted small pad' }, 'MindMap Explorer 1.0')));
+    h('div', { class: 'muted small pad' }, `MindMap Explorer \u00B7 app build ${APK_BUILD} \u00B7 content ${localStorage.getItem('mm_active') || 'built-in'}`)));
 }

@@ -324,7 +324,7 @@ export class NativeFS extends BaseFS {
     const t = setInterval(() => ctl && this.P.control({ id, paused: ctl.paused, cancelled: ctl.cancelled }), 150);
     try { return (await this.P[op]({ id, path: src, dir: this.p(dstDir), name })).path; } finally { clearInterval(t); l.remove(); }
   }
-  async thumb(e, size = 256) { if (e.kind !== 'image' && e.kind !== 'video') return null; const r = await this.P.thumb({ path: e.path, size }); if (!r.data) return null; const b = await (await fetch('data:image/jpeg;base64,' + r.data)).blob(); return { url: URL.createObjectURL(b), w: r.w, h: r.h, dur: r.dur }; }
+  async thumb(e, size = 256) { if (e.kind !== 'image' && e.kind !== 'video' && e.kind !== 'apk') return null; const r = await this.P.thumb({ path: e.path, size }); if (!r.data) return null; const b = await (await fetch('data:image/' + (e.kind === 'apk' ? 'png' : 'jpeg') + ';base64,' + r.data)).blob(); return { url: URL.createObjectURL(b), w: r.w, h: r.h, dur: r.dur }; }
   async meta(e) { return this.P.meta({ path: e.path }); }
   async url(e) { return (await this.P.fileUrl({ path: e.path })).url; }
   async readBlob(path) { const r = await fetch((await this.P.fileUrl({ path })).url); return r.blob(); }

@@ -124,11 +124,7 @@ export function createMindMap(container, { onOpenFolder }) {
       }
     }
     g._p = { t, sub, rect, w, hh }; if (n.isDir) { const b = sv('g', { class: 'mn-x' }); b.append(sv('circle', { cx: w / 2, cy: 0, r: 9 }), sv('path', { class: 'mn-xp', d: '' })); g.append(b); g._p.x = b; }
-    let lp = null, lpHit = false;
-    g.addEventListener('pointerdown', () => { lpHit = false; lp = setTimeout(() => { lp = null; lpHit = true; toggleSel(n); }, 400); cancelLp = () => { if (lp) { clearTimeout(lp); lp = null; } }; });
-    const lpEnd = () => { if (lp) { clearTimeout(lp); lp = null; } };
-    g.addEventListener('pointerup', lpEnd); g.addEventListener('pointercancel', lpEnd);
-    g.addEventListener('click', ev => { ev.stopPropagation(); if (moved || lpHit) { lpHit = false; return; } onNode(n, ev); });
+    g.addEventListener('click', ev => { ev.stopPropagation(); if (moved || Date.now() - handledAt < 500) return; onNode(n, ev); });
     g.addEventListener('dblclick', ev => { ev.stopPropagation(); if (n.isDir && n.id !== 'ALL') onOpenFolder(n.entry); });
     g.addEventListener('contextmenu', ev => { ev.preventDefault(); select(n); });
     return g;
@@ -170,18 +166,20 @@ export function createMindMap(container, { onOpenFolder }) {
   function zoomBy(f, cx, cy) { const r = svg.getBoundingClientRect(); cx ??= r.width / 2; cy ??= r.height / 2; const nk = Math.max(.05, Math.min(3, view.k * f)); view.x = cx - (cx - view.x) * (nk / view.k); view.y = cy - (cy - view.y) * (nk / view.k); view.k = nk; applyView(); }
 
   // ---------- interaction ----------
-  let moved = false; const pts = new Map(); let pinch = 0, panStart = null, cancelLp = null;
-  svg.addEventListener('pointerdown', ev => { if (ev.target.closest('.mn')) { /* node click handled by click */ } svg.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); moved = false; panStart = { x: ev.clientX - view.x, y: ev.clientY - view.y, sx: ev.clientX, sy: ev.clientY }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+  let moved = false, handledAt = 0, gest = null; const pts = new Map(); let pinch = 0, panStart = null, cancelLp = null;
+  svg.addEventListener('pointerdown', ev => { const gn = ev.target.closest && ev.target.closest('.mn'); if (gest && gest.timer) clearTimeout(gest.timer); gest = null;
+    if (gn && pts.size === 0) { const id = gn.getAttribute('data-id'); gest = { id, lp: false, timer: setTimeout(() => { if (!gest || moved) return; gest.lp = true; handledAt = Date.now(); const n = nodes.get(id); n && toggleSel(n); }, 400) }; cancelLp = () => { if (gest && gest.timer) clearTimeout(gest.timer); }; }
+    svg.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); moved = false; panStart = { x: ev.clientX - view.x, y: ev.clientY - view.y, sx: ev.clientX, sy: ev.clientY }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
   svg.addEventListener('pointermove', ev => {
     if (!pts.has(ev.pointerId)) return; pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (moved && cancelLp) cancelLp();
     if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = svg.getBoundingClientRect(); zoomBy(d / pinch, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); pinch = d; moved = true; }
     else if (panStart) { if (Math.hypot(ev.clientX - panStart.sx, ev.clientY - panStart.sy) > 5) moved = true; if (moved) { view.x = ev.clientX - panStart.x; view.y = ev.clientY - panStart.y; applyView(); } }
   });
-  const end = ev => { pts.delete(ev.pointerId); if (!pts.size) { panStart = null; setTimeout(() => moved = false, 0); } else { const [p] = [...pts.values()]; panStart = { x: p.x - view.x, y: p.y - view.y, sx: p.x, sy: p.y }; } };
+  const end = ev => { if (gest && pts.size === 1) { clearTimeout(gest.timer); const gg = gest; gest = null; if (ev.type === 'pointerup' && !gg.lp && !moved) { handledAt = Date.now(); const n = nodes.get(gg.id); n && onNode(n, ev); } } pts.delete(ev.pointerId); if (!pts.size) { panStart = null; setTimeout(() => moved = false, 0); } else { const [p] = [...pts.values()]; panStart = { x: p.x - view.x, y: p.y - view.y, sx: p.x, sy: p.y }; } };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', ev => { ev.preventDefault(); const r = svg.getBoundingClientRect(); zoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
-  svg.addEventListener('click', () => { if (!moved) { selected = null; selSet.clear(); hl = new Set(); target = null; info.hidden = true; acts.hidden = true; draw(); } });
+  svg.addEventListener('click', () => { if (!moved && Date.now() - handledAt > 500) { selected = null; selSet.clear(); hl = new Set(); target = null; info.hidden = true; acts.hidden = true; draw(); } });
 
   function toggleSel(n) {
     if (n.more || n.id === 'ALL') return;

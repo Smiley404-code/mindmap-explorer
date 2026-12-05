@@ -236,3 +236,9 @@ body.mm-full #bottom{grid-row:3}
 .arc-nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arc-bar{display:flex;gap:4px;align-items:center;overflow-x:auto;padding:6px 8px;margin:8px;border-radius:16px;scrollbar-width:none}
 .arc-bar .act-b{flex:none}
+
+@media (max-width:900px){
+.mm-actions .act-name{max-width:none!important;overflow:visible;flex:none;margin-right:6px}
+.mm-bar .mm-search{flex:0 0 96px!important;min-width:96px!important}
+.mm-bar,.mm-actions{justify-content:flex-start}
+}

@@ -10,7 +10,7 @@ import { renderGallery } from './gallery.js';
 import { renderAnalyzer } from './analyzer.js';
 import { renderSettings } from './settings.js';
 import { initUSB, demoPlug } from './usb-manager.js';
-import { initOTA } from './ota.js';
+import { initOTA, checkUpdate, APK_BUILD } from './ota.js';
 import { transfers, pauseJob, resumeJob, cancelJob, dismissJob, activeTransfers, retryJob, history, undoLast, undoStack, recoverInterrupted } from './file-operations.js';
 import { nativePlugin } from './fs.js';
 
@@ -18,6 +18,44 @@ const NAV = [['dashboard', 'Home', 'home'], ['mindmap', 'Mind-map', 'mindmap'], 
 let view = 'dashboard', ws, mm, mmHost, filesHost;
 const main = () => $('#main');
 
+// --- media safety: one player at a time, stop when the app goes to background or the player is removed ---
+const stopM = m => { try { m.pause(); m.removeAttribute('src'); m.load(); } catch {} };
+document.addEventListener('play', ev => { const t = ev.target; if (!t || !/^(VIDEO|AUDIO)$/.test(t.tagName)) return; document.querySelectorAll('video,audio').forEach(m => { if (m !== t) m.pause(); }); }, true);
+const pauseAll = () => document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch {} });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAll(); });
+addEventListener('pagehide', pauseAll);
+new MutationObserver(ms => { for (const m of ms) for (const n of m.removedNodes) { if (n.nodeType !== 1) continue; if (/^(VIDEO|AUDIO)$/.test(n.tagName)) stopM(n); else n.querySelectorAll && n.querySelectorAll('video,audio').forEach(stopM); } }).observe(document.documentElement, { childList: true, subtree: true });
+// --- update popup: when the updater has downloaded a new version, offer Update now, which reloads the app ---
+const bootVer = localStorage.getItem('mm_active');
+let updShown = false;
+function updatePopup(ready) {
+  if (updShown) return; updShown = true;
+  let bg; const close = () => { bg && bg.remove(); };
+  const go = h('button', { class: 'btn primary' }, ready ? 'Update now' : 'Download and update');
+  go.onclick = async () => {
+    if (ready) { location.reload(); return; }
+    go.disabled = true; go.textContent = 'Downloading...';
+    const r = await checkUpdate(false);
+    if (r === 'downloaded' || r === 'current') { go.textContent = 'Restarting...'; setTimeout(() => location.reload(), 400); }
+    else { go.disabled = false; go.textContent = 'Try again'; }
+  };
+  modal([h('h3', {}, ready ? 'Update ready' : 'Update available'), h('div', { class: 'modal-body' }, ready ? 'A new version was downloaded. Tap Update now and the app restarts by itself.' : 'A new version of MindMap Explorer is available. Tap the button and the app downloads it and restarts by itself.'),
+    h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: ev => ev.target.closest('.modal-bg').remove() }, 'Later'), go)]);
+}
+async function startupUpdateCheck() {
+  try {
+    if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
+    const r = await fetch('https://smiley404-code.github.io/mindmap-explorer/version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const v = await r.json();
+    const cur = localStorage.getItem('mm_active') || (await (await fetch('/version.json', { cache: 'no-store' })).json()).version;
+    if (!v.version || v.version === cur || (v.minApk && v.minApk > APK_BUILD) || v.version === localStorage.getItem('mm_bad')) return;
+    updatePopup(false);
+  } catch {}
+}
+setTimeout(startupUpdateCheck, 600);
+setInterval(() => {
+  document.querySelectorAll('.toast').forEach(t => { if (/Update downloaded/i.test(t.textContent)) t.remove(); });
+  const cur = localStorage.getItem('mm_active'); if (updShown || !cur || cur === bootVer) return; updatePopup(true);
+}, 2000);
 let lensDrag = null;
 function moveLens() {
   for (const host of ['#bottom', '#side']) { const bar = $(host); if (!bar) continue; const on = bar.querySelector('.nav-b.on'); let l = bar.querySelector('.nav-lens'); if (!l) { l = h('i', { class: 'nav-lens' }); bar.prepend(l); }

@@ -35,6 +35,7 @@ export function thumbBox(e, size = 256, { play = true, onMeta } = {}) {
   return box;
 }
 
+export function stopMedia(m) { try { m.pause(); m.removeAttribute('src'); m.load(); } catch {} }
 // ---------- viewer ----------
 export function openViewer(list, start) {
   const items = list.filter(e => !e.isDir); if (!items.length) return;
@@ -42,11 +43,11 @@ export function openViewer(list, start) {
   const stage = h('div', { class: 'vw-stage' }), title = h('div', { class: 'vw-title' }), info = h('div', { class: 'vw-info' }), counter = h('span', { class: 'muted' });
   let urls = [], cleanup = () => {};
   const root = h('div', { class: 'viewer', tabindex: '-1' },
-    h('div', { class: 'vw-bar glass' }, h('button', { class: 'ib', 'aria-label': 'Close', html: icon('x'), onclick: () => close() }), title, counter,
+    h('div', { class: 'vw-bar glass' }, h('button', { class: 'ib', 'aria-label': 'Close', html: icon('x'), onclick: () => close() }), title, counter, h('button', { class: 'btn sm vw-stop', 'aria-label': 'Stop', onclick: () => close() }, 'Stop'),
       h('button', { class: 'ib', 'aria-label': 'Full screen', html: icon('fullscreen'), onclick: () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen && root.requestFullscreen().catch(() => {})) })),
     h('button', { class: 'vw-nav l ib glass', 'aria-label': 'Previous', html: icon('back', 22), onclick: () => go(-1) }), stage,
     h('button', { class: 'vw-nav r ib glass', 'aria-label': 'Next', html: icon('fwd', 22), onclick: () => go(1) }), info);
-  function close() { cleanup(); urls.forEach(u => u.startsWith('blob:') && URL.revokeObjectURL(u)); document.removeEventListener('keydown', key); if (document.fullscreenElement) document.exitFullscreen(); root.remove(); }
+  function close() { cleanup(); root.querySelectorAll('video,audio').forEach(stopMedia); urls.forEach(u => u.startsWith('blob:') && URL.revokeObjectURL(u)); document.removeEventListener('keydown', key); if (document.fullscreenElement) document.exitFullscreen(); root.remove(); }
   const key = ev => { if (ev.key === 'Escape') close(); else if (ev.key === 'ArrowRight') go(1); else if (ev.key === 'ArrowLeft') go(-1); };
   document.addEventListener('keydown', key);
   function go(d) { i = (i + d + items.length) % items.length; show(); }
@@ -62,10 +63,11 @@ export function openViewer(list, start) {
       else if (e.kind === 'video') {
         const url = await fs.url(e).catch(err => { throw err; }); urls.push(url);
         const v = h('video', { src: url, controls: true, playsinline: true, autoplay: true, class: 'vw-media' }); v.onerror = () => stage.replaceChildren(h('div', { class: 'empty' }, 'This video format cannot be played in the app. ', fs.mock ? 'Demo clips need MediaRecorder support.' : ''));
-        cleanup = () => v.pause(); stage.replaceChildren(v);
+        cleanup = () => stopMedia(v); stage.replaceChildren(v);
       } else if (e.kind === 'audio') {
         const url = await fs.url(e); urls.push(url);
-        stage.replaceChildren(h('div', { class: 'audio-card glass' }, h('div', { class: 'audio-art', html: icon('audio', 64) }), h('div', { class: 'vw-title' }, e.name), h('audio', { src: url, controls: true, autoplay: true })));
+        let au; stage.replaceChildren(h('div', { class: 'audio-card glass' }, h('div', { class: 'audio-art', html: icon('audio', 64) }), h('div', { class: 'vw-title' }, e.name), au = h('audio', { src: url, controls: true, autoplay: true })));
+        cleanup = () => stopMedia(au);
       } else if (e.kind === 'pdf') {
         const url = await fs.url(e); urls.push(url);
         stage.replaceChildren(h('iframe', { src: url, class: 'vw-pdf', title: e.name }), h('a', { class: 'btn pdf-open', href: url, target: '_blank', rel: 'noopener' }, 'Open PDF in new tab'));

@@ -5,7 +5,7 @@ export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { 
 export const on = (name, fn) => { bus.addEventListener(name, fn); return () => bus.removeEventListener(name, fn); };
 
 export const DEFAULTS = {
-  mode: null, theme: 'dark', style: 'android', accent: '#5688FF', thumb: 'large', viewMode: 'large', defaultRoot: 'dashboard', windows: 1,
+  mode: null, theme: 'dark', ui: 'glass', accent: '#5688FF', thumb: 'large', viewMode: 'large', defaultRoot: 'dashboard', windows: 1,
   mmLayout: 'horizontal', animations: true, sortBy: 'name', sortDir: 1, foldersFirst: true, mmFiles: true, showHidden: false,
   usbAutoOpen: true, usbNotify: true, usbWarn: true, demoSD: false, autoBackup: false
 };
@@ -14,7 +14,7 @@ export async function loadSettings() { Object.assign(settings, DEFAULTS, (await 
 export async function setSetting(k, v) { settings[k] = v; await idbSet('prefs', 'settings', { ...settings }); applySettings(); emit('settings', { key: k }); }
 export function applySettings() {
   const r = document.documentElement;
-  r.dataset.theme = settings.theme; r.dataset.style = settings.style || 'android'; r.style.setProperty('--accent', settings.accent);
+  r.dataset.theme = settings.theme; r.dataset.style = settings.ui === 'android' ? 'android' : 'glass'; r.style.setProperty('--accent', settings.accent);
   r.classList.toggle('no-anim', !settings.animations);
   const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = settings.theme === 'dark' ? '#10131A' : '#EEF1F7';
 }

@@ -1,5 +1,5 @@
 // File operations: clipboard, copy/move with conflict handling and progress, delete/trash, rename, zip, share.
-import { ref, joinPath, baseName, parentPath, Ctl, zipBlobs, unzipBlob, tarBlobs, untarBlob, simulate, MockFS, NativeFS } from './fs.js';
+import { nativePlugin, ref, joinPath, baseName, parentPath, Ctl, zipBlobs, unzipBlob, tarBlobs, untarBlob, simulate, MockFS, NativeFS } from './fs.js';
 import { h, toast, modal, confirmDialog, promptDialog, uid, sleep, kindOf, fmtSize, fmtDate, extOf } from './util.js';
 import { emit, meta, settings } from './state.js';
 import { getFS, TRASH_DIR, trashRecords, invalidateIndex, ensurePermission } from './storage-manager.js';
@@ -11,7 +11,12 @@ export function clearClipboard() { clipboard.mode = null; clipboard.items = []; 
 // ---------- transfers ----------
 export const transfers = [];
 export const activeTransfers = () => transfers.filter(t => t.status === 'running' || t.status === 'paused');
-const touch = () => emit('transfers');
+let keepOn = false;
+const touch = () => {
+  emit('transfers');
+  const n = transfers.filter(t => t.status === 'running' || t.status === 'paused').length, P = nativePlugin();
+  if (P && P.keepAlive && (n > 0) !== keepOn) { keepOn = n > 0; P.keepAlive({ on: keepOn, text: keepOn ? n + ' transfer(s) in progress' : '' }).catch(() => { keepOn = !keepOn; }); }
+};
 export function cancelTransfersFor(rootId, reason) {
   let n = 0; for (const t of activeTransfers()) if (t.roots.includes(rootId)) { t.ctl.cancelled = true; t.reason = reason; n++; } return n;
 }

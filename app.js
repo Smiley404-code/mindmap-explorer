@@ -23,7 +23,10 @@ function moveLens() {
     if (!on || !bar.offsetWidth) { l.style.opacity = 0; continue; } l.style.opacity = 1; const a = bar.getBoundingClientRect(), r = on.getBoundingClientRect(); l.style.left = '0'; l.style.top = '0'; l.style.width = r.width + 'px'; l.style.height = r.height + 'px'; l.style.transform = `translate(${r.left - a.left - bar.clientLeft}px,${r.top - a.top - bar.clientTop}px)`; }
 }
 addEventListener('resize', () => requestAnimationFrame(moveLens)); setInterval(moveLens, 1500);
+document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('button,.btn,.chip,.ib,.act-b,.nav-b,.pick-item'); if (!b) return; const r = b.getBoundingClientRect(); b.style.setProperty('--mx', ((ev.clientX - r.left) / r.width * 100) + '%'); b.style.setProperty('--my', ((ev.clientY - r.top) / r.height * 100) + '%'); }, true);
+function lensPulse() { const l = document.querySelector('.nav-lens'); if (!l) return; l.classList.remove('lg-move'); void l.offsetWidth; l.classList.add('lg-move'); }
 function nav(v, opts) {
+  lensPulse();
   view = v; requestAnimationFrame(() => requestAnimationFrame(moveLens)); $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';
   document.body.classList.toggle('mm-full', v === 'mindmap' && window.innerWidth <= 900);
   const m = main(); m.dataset.view = v;

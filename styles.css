@@ -242,3 +242,28 @@ body.mm-full #bottom{grid-row:3}
 .mm-bar .mm-search{flex:0 0 96px!important;min-width:96px!important}
 .mm-bar,.mm-actions{justify-content:flex-start}
 }
+
+/* ===== Liquid glass: press morph, spring release, specular highlight, bubble lens ===== */
+:root{--lg-spring:cubic-bezier(.3,1.7,.45,1)}
+button,.btn,.chip,.ib,.act-b,.nav-b,.pick-item,.arc-row{--mx:50%;--my:50%;transition:transform .55s var(--lg-spring),background-color .3s,box-shadow .3s,filter .3s;-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active,.btn:active,.chip:active,.ib:active,.act-b:not(:disabled):active,.pick-item:active{transform:scale(1.14);transition-duration:.12s,.12s,.12s,.12s;
+ background-image:radial-gradient(circle at var(--mx) var(--my),rgba(255,255,255,.75),rgba(255,255,255,.28) 60%,rgba(255,255,255,.12));
+ box-shadow:0 0 0 1px rgba(255,255,255,.55) inset,0 10px 28px rgba(0,0,0,.28),0 0 22px rgba(255,255,255,.28)}
+button:not(:disabled):active>*,.btn:active>*,.chip:active>*,.ib:active>*,.act-b:not(:disabled):active>*,.pick-item:active>*{filter:blur(1.6px);opacity:.7;transition:filter .12s,opacity .12s}
+button>*,.btn>*{transition:filter .4s,opacity .4s}
+.nav-b:active{transform:scale(1.18)}
+/* glass surfaces: bright top edge + soft depth */
+html:not([data-style=android]) .glass,html:not([data-style=android]) .modal,html:not([data-style=android]) .ctx,html:not([data-style=android]) .toast{
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.10),inset 1px 0 0 rgba(255,255,255,.18),inset -1px 0 0 rgba(255,255,255,.18),0 12px 34px rgba(0,0,0,.28)}
+/* popups grow out like liquid */
+@keyframes lgIn{0%{opacity:0;transform:scale(.82);filter:blur(8px)}60%{opacity:1;transform:scale(1.04);filter:blur(0)}100%{transform:scale(1)}}
+.modal,.ctx,.mm-results{animation:lgIn .45s var(--lg-spring) backwards;transform-origin:50% 100%}
+.ctx{transform-origin:0 0}
+/* bubble lens on the nav bar: bright body, colored fringe, stretch while moving */
+html:not([data-style=android]) .nav-lens{background:radial-gradient(120% 140% at 30% 20%,rgba(255,255,255,.55),rgba(255,255,255,.12) 55%,rgba(255,255,255,.22));
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -2px 3px rgba(255,255,255,.35),inset 2px 0 3px rgba(255,90,90,.35),inset -2px 0 3px rgba(80,150,255,.4),0 8px 22px rgba(0,0,0,.3);
+ backdrop-filter:blur(3px) saturate(2.2) brightness(1.25);-webkit-backdrop-filter:blur(3px) saturate(2.2) brightness(1.25)}
+.nav-lens.lg-move{animation:lgStretch .55s var(--lg-spring)}
+@keyframes lgStretch{0%{filter:blur(0)}30%{filter:blur(1px);scale:1.22 .86}100%{filter:blur(0);scale:1 1}}
+#bottom:active .nav-lens{scale:1.12}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01s!important}}

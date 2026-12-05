@@ -162,3 +162,47 @@ body::before{content:"";position:fixed;inset:-20%;z-index:0;pointer-events:none;
 .hist-list{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow:auto;min-width:min(440px,80vw)}.hist{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.05)}
 .xf-hb{display:flex;gap:6px;margin-left:auto;margin-right:6px}.xf-p{font-size:11px}.xf-b{display:flex;gap:6px;align-items:center;justify-content:flex-end}
 .modal select.input{height:36px}
+
+.mm-actions{position:absolute;top:62px;left:10px;right:10px;display:flex;align-items:center;gap:4px;padding:5px 8px;border-radius:16px;overflow-x:auto;z-index:6;scrollbar-width:none}.mm-actions[hidden]{display:none}
+.mm-actions .act-name{display:flex;align-items:center;gap:6px;font-weight:600;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:6px;color:var(--accent)}
+.act-b{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:52px;padding:5px 8px;border:0;border-radius:12px;background:none;color:var(--text);font-size:10.5px;cursor:pointer}.act-b:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 16%,transparent)}.act-b:disabled{opacity:.35;cursor:default}.act-b.primary{color:var(--accent);font-weight:700}.act-b.danger{color:#ff6b6b}
+.act-clip{margin-left:auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);white-space:nowrap}
+@media (max-width:900px){.mm-actions{top:104px}.mm-actions .act-name{max-width:90px}}
+
+/* ===== Android (Material 3) style: flat tonal surfaces, no blur, navigation bar/rail with pill indicator ===== */
+html[data-style=android]{--r:16px;--m-surf:#1C1B22;--m-surf2:#25232C;--m-surf3:#2E2B36;--m-on:#E6E1E9;--m-sec:color-mix(in srgb,var(--accent) 24%,#25232C)}
+html[data-style=android][data-theme=light]{--m-surf:#FEF7FF;--m-surf2:#F3EDF7;--m-surf3:#ECE6F0;--m-on:#1D1B20;--m-sec:color-mix(in srgb,var(--accent) 22%,#F3EDF7)}
+html[data-style=android] body{background:var(--m-surf);font-family:Roboto,"Google Sans","Segoe UI",system-ui,sans-serif}
+html[data-style=android] body::before{display:none}
+html[data-style=android] .glass,html[data-style=android] .modal,html[data-style=android] .ctx,html[data-style=android] .toast{background:var(--m-surf2);backdrop-filter:none;-webkit-backdrop-filter:none;border:0;box-shadow:0 1px 3px rgba(0,0,0,.28)}
+html[data-style=android] .modal{background:var(--m-surf3);border-radius:28px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+html[data-style=android] .ctx{background:var(--m-surf3);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.4)}html[data-style=android] .ctx-item{border-radius:8px}
+html[data-style=android] .toast{background:#322F37;color:#F5EFF7;border-radius:6px}
+html[data-style=android] #main,html[data-style=android] .pane{background:var(--m-surf)}
+html[data-style=android] .pane{border-radius:16px;border:1px solid var(--line)}
+html[data-style=android] #top{border-radius:28px;background:var(--m-surf3);padding:0 8px}
+html[data-style=android] .searchbtn,html[data-style=android] .input{border-radius:28px;background:var(--m-surf3);box-shadow:none}
+html[data-style=android] .btn,html[data-style=android] .chip{border-radius:20px;background:var(--m-sec);box-shadow:none;backdrop-filter:none;color:var(--text)}
+html[data-style=android] .btn.primary,html[data-style=android] .chip.on{background:var(--accent);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+html[data-style=android] .ib{border-radius:50%}html[data-style=android] .ib:hover,html[data-style=android] .ib.on{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:none}
+html[data-style=android] .card,html[data-style=android] .scard,html[data-style=android] .ccard,html[data-style=android] .home-card,html[data-style=android] .lcard,html[data-style=android] .an-panel,html[data-style=android] .chart,html[data-style=android] .set-sec{background:var(--m-surf2);border:0;box-shadow:none;border-radius:16px}
+html[data-style=android] .card.sel,html[data-style=android] .row.sel{background:var(--m-sec);border-color:var(--accent)}
+html[data-style=android] #side{border-radius:0 28px 28px 0;background:var(--m-surf2)}
+html[data-style=android] .nav-b{border-radius:28px}
+html[data-style=android] .nav-lens{background:var(--m-sec);border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:28px}
+html[data-style=android] .fab-bar,html[data-style=android] #fabhost .fab-bar{border-radius:20px;background:var(--m-surf3)}
+html[data-style=android] .fab-b{border-radius:16px}
+html[data-style=android] #xfer{border-radius:16px}
+html[data-style=android] .mm-actions{background:var(--m-surf3);border-radius:28px}
+html[data-style=android] .mm-wrap{background:var(--m-surf)}
+html[data-style=android] .bar{background:var(--m-surf3);box-shadow:none}
+@media (max-width:900px){
+ html[data-style=android] #app{padding:0;gap:0;grid-template-rows:56px 1fr 80px}
+ html[data-style=android] #top{border-radius:0;background:var(--m-surf2)}
+ html[data-style=android] #bottom{width:100%;border-radius:0;background:var(--m-surf2);padding:8px 4px 6px;justify-content:space-around;margin:0;align-self:stretch}
+ html[data-style=android] #bottom .nav-b{min-width:64px;padding:4px 12px;font-size:11px}
+ html[data-style=android] #bottom .nav-lens{border-radius:16px}
+ html[data-style=android] .pane{border-radius:0;border:0}
+}
+
+.props{width:min(460px,84vw)}.pr-row{gap:12px}.pr-row>span:first-child{flex:none;color:var(--text2)}.pr-v{flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}

@@ -4,6 +4,7 @@ import { h, $, icon, iconInner, fmtSize, toast, KIND_COLOR, kindOf, sleep } from
 import { settings, setSetting, on } from './state.js';
 import { roots, getFS, rootStats, isHiddenName, buildIndex, ensurePermission } from './storage-manager.js';
 import { openViewer } from './media-preview.js';
+import * as OPS from './file-operations.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
@@ -27,7 +28,8 @@ export function createMindMap(container, { onOpenFolder }) {
   const bar = h('div', { class: 'mm-bar glass' }, h('div', { class: 'mm-search' }, h('span', { html: icon('search', 16) }), searchIn), results,
     ctl('zoomin', 'Zoom in', () => zoomBy(1.25)), ctl('zoomout', 'Zoom out', () => zoomBy(.8)), ctl('max', 'Fit to screen', () => fit()), ...layBtns.map(x => x[1]),
     ctl('min', 'Collapse all', () => { ALL.kids.forEach(collapseRec); relayout(); fit(); }));
-  const wrap = h('div', { class: 'mm-wrap' }, svg, bar, mini, info, h('div', { class: 'mm-hint muted' }, 'Tap a node to expand. Drag to pan, pinch or scroll to zoom.'));
+  const acts = h('div', { class: 'mm-actions glass', hidden: true, role: 'toolbar', 'aria-label': 'Folder actions' });
+  const wrap = h('div', { class: 'mm-wrap' }, svg, bar, acts, mini, info, h('div', { class: 'mm-hint muted' }, 'Tap a node to expand. Drag to pan, pinch or scroll to zoom.'));
   container.replaceChildren(wrap);
 
   // ---------- data ----------
@@ -152,14 +154,36 @@ export function createMindMap(container, { onOpenFolder }) {
   const end = ev => { pts.delete(ev.pointerId); if (!pts.size) { panStart = null; setTimeout(() => moved = false, 0); } else { const [p] = [...pts.values()]; panStart = { x: p.x - view.x, y: p.y - view.y, sx: p.x, sy: p.y }; } };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', ev => { ev.preventDefault(); const r = svg.getBoundingClientRect(); zoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
-  svg.addEventListener('click', () => { if (!moved) { selected = null; hl = new Set(); target = null; info.hidden = true; draw(); } });
+  svg.addEventListener('click', () => { if (!moved) { selected = null; hl = new Set(); target = null; info.hidden = true; acts.hidden = true; draw(); } });
 
   function onNode(n) {
     if (n.more) { n.parentNode.showAll = true; relayout(); return; }
     select(n); if (n.isDir && n.id !== 'ALL') toggle(n); else if (!n.isDir) { const sib = (n.parent && nodes.get(n.parent)?.kids || []).filter(k => !k.isDir).map(k => k.entry); openViewer(sib, sib.indexOf(n.entry)); }
   }
+
+  // ---------- top actions bar for the selected node ----------
+  function selNode() { return selected && nodes.get(selected); }
+  function renderActs(n) {
+    if (!n || n.more || n.id === 'ALL') { acts.hidden = true; return; }
+    const isRoot = n.kind === 'root', cb = OPS.clipboard, e = n.entry, canPaste = n.isDir && cb.items.length > 0;
+    const b = (ic, label, fn, dis, cls = '') => h('button', { class: 'act-b ' + cls, disabled: !!dis, title: label, 'aria-label': label, onclick: async ev => { ev.stopPropagation(); try { await fn(); } catch (err) { toast(err.message || String(err), 'err'); } } }, h('span', { html: icon(ic, 18) }), h('span', { class: 'al' }, label));
+    const sel = h('span', { class: 'act-name', title: n.path }, h('span', { html: icon(n.isDir ? (isRoot ? 'hdd' : 'folder') : (n.kind || 'other'), 16) }), n.name);
+    const cbTag = cb.items.length ? h('span', { class: 'act-clip' }, (cb.mode === 'cut' ? 'CUT ' : 'COPY ') + cb.items.length) : null;
+    acts.replaceChildren(sel,
+      b('cut', 'Cut', () => { OPS.setClipboard('cut', [e]); toast('Cut 1 item. Open another folder and Paste.', 'info'); }, isRoot),
+      b('copy', 'Copy', () => { OPS.setClipboard('copy', [e]); toast('Copied 1 item.', 'ok'); }, isRoot),
+      b('paste', 'Paste', () => OPS.pasteInto(n.root, n.path), !canPaste, canPaste ? 'primary' : ''),
+      b('edit', 'Rename', () => OPS.renameEntry(e), isRoot),
+      b('plus', 'New folder', () => OPS.createFolder(n.root, n.path), !n.isDir),
+      b('trash', 'Delete', () => OPS.deleteEntries([e]), isRoot, 'danger'),
+      b('info', 'Details', () => OPS.showProperties([e])),
+      n.isDir ? b('folder', 'Open', () => onOpenFolder(e)) : null, cbTag);
+    acts.hidden = false;
+  }
+  on('clipboard', () => { const n = selNode(); if (n) renderActs(n); });
   function select(n) {
-    selected = n.id; hl = new Set(); target = null; draw(); if (n.more || n.id === 'ALL') { info.hidden = true; return; }
+    selected = n.id; hl = new Set(); target = null; draw(); if (n.more || n.id === 'ALL') { info.hidden = true; acts.hidden = true; return; }
+    renderActs(n);
     info.hidden = false; info.replaceChildren(h('div', { class: 'mi-t' }, h('span', { html: icon(n.kind === 'root' ? 'hdd' : n.kind, 16) }), n.name),
       h('div', { class: 'muted small' }, n.path === '/' ? getFS(n.root)?.name : n.path), h('div', { class: 'muted small' }, [n.counts ? `${n.counts.folders} folders, ${n.counts.files} files` : '', n.size != null ? fmtSize(n.size) + (n.sizePartial ? '+' : '') : ''].filter(Boolean).join(' \u00B7 ')),
       n.isDir ? h('div', { class: 'row-btns' }, h('button', { class: 'btn sm primary', onclick: () => onOpenFolder(n.entry) }, 'Open in window'), n.expanded && n.kids && n.kids.some(k => k.isDir) && h('button', { class: 'btn sm', onclick: async () => { for (const k of n.kids.filter(k => k.isDir).slice(0, 30)) { k.expanded = true; await loadKids(k); } relayout(); fit(); } }, 'Expand subfolders')) : null);
@@ -197,9 +221,16 @@ export function createMindMap(container, { onOpenFolder }) {
 
   // ---------- lifecycle ----------
   syncRoots(); layout(); draw();
-  const off = [on('roots', () => relayout()), on('changed', async ev => { // refresh loaded branches after file operations
+  const known = new Set(roots.map(r => r.id));
+  const off = [on('roots', async () => {
+    relayout();
+    // a newly attached USB / SD card becomes a new branch (appended last = lower side) and opens in the same mind-map style
+    for (const fs of roots) if (!known.has(fs.id)) { known.add(fs.id); if (fs.kind === 'usb' || fs.kind === 'sd' || fs.removable) {
+      const n = nodes.get(nid(fs.id, '/')); if (n) { n.expanded = true; await loadKids(n); relayout(); select(n); setTimeout(() => centerOn(n.id, 1), 120); } } }
+    for (const id of [...known]) if (!roots.some(r => r.id === id)) known.delete(id);
+  }), on('changed', async ev => { // refresh loaded branches after file operations
     for (const n of nodes.values()) if (n.isDir && n.kids && n.root && (ev.detail.roots || []).includes(n.root)) { n.kids = null; n.sizeDone = false; if (n.expanded) await loadKids(n); }
-    relayout(); }), on('settings', e => { if (e.detail.key === 'mmFiles') relayout(); })];
+    relayout(); const sn = selNode(); if (sn && nodes.has(sn.id)) renderActs(sn); else { acts.hidden = true; } }), on('settings', e => { if (e.detail.key === 'mmFiles') relayout(); })];
   const ro = new ResizeObserver(() => drawMini()); ro.observe(svg);
   requestAnimationFrame(() => { fit(); });
   return { fit, relayout, locate, destroy: () => { off.forEach(f => f()); ro.disconnect(); }, nodeCount: () => order.length, expandAllFirstLevel: async () => { for (const k of ALL.kids) { k.expanded = true; await loadKids(k); } relayout(); fit(); }, _nodes: nodes, _toggle: toggle };

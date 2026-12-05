@@ -73,6 +73,7 @@ export function openViewer(list, start) {
         const b = await fs.readBlob(e.path); const txt = await b.slice(0, 200000).text(); stage.replaceChildren(h('pre', { class: 'vw-text glass' }, txt));
       } else {
       const fso = getFS(e.root); const btns = [];
+      if (e.kind === 'archive') btns.unshift(h('button', { class: 'btn primary', onclick: async () => { close(); const A = await import('./archive.js'); A.openArchive(e); } }, 'Open archive'));
       if (fso.openWith) btns.push(h('button', { class: 'btn primary', onclick: () => fso.openWith(e).catch(err => toast('Could not open: ' + err.message, 'err')) }, e.kind === 'apk' ? 'Install APK' : 'Open with'));
       btns.push(h('button', { class: 'btn', onclick: () => shareEntries([e]) }, 'Share'));
       stage.replaceChildren(h('div', { class: 'empty' }, h('span', { html: icon(e.kind, 56) }), h('div', {}, e.name), h('div', { class: 'muted' }, 'No preview available for this file type.'), h('div', { class: 'row-btns', style: { marginTop: '14px', justifyContent: 'center' } }, ...btns)));

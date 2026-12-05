@@ -217,3 +217,20 @@ html[data-style=android] .bar{background:var(--m-surf3);box-shadow:none}
 .mn-ext{font:700 12px system-ui,sans-serif;pointer-events:none}
 
 .mn.msel .mn-r{stroke:#fff;stroke-width:2;filter:brightness(1.25)}
+
+@media (max-width:900px){
+body.mm-full #top{display:none}
+body.mm-full #app{grid-template-rows:0 1fr 62px!important}
+.mm-actions .act-name .act-t{display:none}
+.mm-actions .act-name{margin-right:2px}
+.mm-results{max-height:220px}
+}
+
+.arc-view{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
+.arc-list{flex:1;overflow:auto;padding:0 8px}
+.arc-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer}
+.arc-row:hover{background:color-mix(in srgb,var(--text) 6%,transparent)}
+.arc-row.sel{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.arc-nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arc-bar{display:flex;gap:4px;align-items:center;overflow-x:auto;padding:6px 8px;margin:8px;border-radius:16px;scrollbar-width:none}
+.arc-bar .act-b{flex:none}

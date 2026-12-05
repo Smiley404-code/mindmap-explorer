@@ -46,7 +46,7 @@ const EXT = {
   audio: 'mp3 wav ogg m4a flac aac opus',
   pdf: 'pdf',
   doc: 'doc docx txt md rtf odt xls xlsx ppt pptx csv json html js css xml log',
-  archive: 'zip rar 7z tar gz',
+  archive: 'zip rar 7z tar gz tgz bz2 xz tbz2 txz jar war ear xpi',
   apk: 'apk xapk'
 };
 const EXT_MAP = {};

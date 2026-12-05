@@ -215,3 +215,5 @@ html[data-style=android] .bar{background:var(--m-surf3);box-shadow:none}
 .minimap{top:10px!important;bottom:auto!important;right:10px;width:110px!important;height:76px!important;opacity:.85}
 .mm-hint{display:none}
 .mn-ext{font:700 12px system-ui,sans-serif;pointer-events:none}
+
+.mn.msel .mn-r{stroke:#fff;stroke-width:2;filter:brightness(1.25)}

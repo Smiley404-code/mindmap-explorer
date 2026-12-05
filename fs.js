@@ -333,6 +333,7 @@ export class NativeFS extends BaseFS {
     const r = await this.P.writeBase64({ dir: this.p(dir), name, data: b64 }); onProgress && onProgress(blob.size); return r.path;
   }
   async share(entries) { await this.P.share({ paths: entries.map(e => e.path) }); }
+  async openWith(e) { await this.P.openFile({ path: e.path }); }
 }
 
 // ---------- TAR (create + extract, optional gzip) ----------

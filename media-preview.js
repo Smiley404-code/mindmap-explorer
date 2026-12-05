@@ -1,6 +1,7 @@
 // Thumbnails (progressive, cached, concurrency-limited) and the full-screen preview viewer.
 import { h, icon, ico, fmtSize, fmtDur, fmtDate, toast, modal, extOf, KIND_COLOR, $ } from './util.js';
 import { getFS, pushRecent } from './storage-manager.js';
+import { shareEntries } from './file-operations.js';
 
 const cache = new Map(), MAX = 350; // ref|size -> {url,w,h,dur}
 const queue = []; let running = 0; const LIMIT = 4;
@@ -70,7 +71,12 @@ export function openViewer(list, start) {
         stage.replaceChildren(h('iframe', { src: url, class: 'vw-pdf', title: e.name }), h('a', { class: 'btn pdf-open', href: url, target: '_blank', rel: 'noopener' }, 'Open PDF in new tab'));
       } else if (['txt', 'md', 'json', 'csv', 'html', 'js', 'css', 'xml', 'log'].includes(e.ext)) {
         const b = await fs.readBlob(e.path); const txt = await b.slice(0, 200000).text(); stage.replaceChildren(h('pre', { class: 'vw-text glass' }, txt));
-      } else stage.replaceChildren(h('div', { class: 'empty' }, h('span', { html: icon(e.kind, 56) }), h('div', {}, e.name), h('div', { class: 'muted' }, 'No preview available for this file type.')));
+      } else {
+      const fso = getFS(e.root); const btns = [];
+      if (fso.openWith) btns.push(h('button', { class: 'btn primary', onclick: () => fso.openWith(e).catch(err => toast('Could not open: ' + err.message, 'err')) }, e.kind === 'apk' ? 'Install APK' : 'Open with'));
+      btns.push(h('button', { class: 'btn', onclick: () => shareEntries([e]) }, 'Share'));
+      stage.replaceChildren(h('div', { class: 'empty' }, h('span', { html: icon(e.kind, 56) }), h('div', {}, e.name), h('div', { class: 'muted' }, 'No preview available for this file type.'), h('div', { class: 'row-btns', style: { marginTop: '14px', justifyContent: 'center' } }, ...btns)));
+    }
     } catch (err) { stage.replaceChildren(h('div', { class: 'empty' }, 'Could not open this file: ' + err.message)); }
   }
   document.body.append(root); root.focus(); show(); return { close };

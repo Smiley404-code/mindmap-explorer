@@ -1,7 +1,7 @@
 // Over-the-air updater (Android app only). Checks the published site for a newer version of the app code, downloads it into
 // Cache Storage, and the service worker (sw.js) serves it on the next start. Native plugin changes still need a new APK.
 import { toast } from './util.js';
-export const APK_BUILD = 4; // bump together with versionCode in android/app/build.gradle
+export const APK_BUILD = 5; // bump together with versionCode in android/app/build.gradle
 const BASE = (window.__MM_OTA_BASE || 'https://smiley404-code.github.io/mindmap-explorer').replace(/\/$/, '');
 const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const timeout = (ms, p) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);

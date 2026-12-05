@@ -344,7 +344,7 @@ export function createWorkspace(container) {
       '-', { label: multi ? 'Delete selected' : 'Delete', icon: 'trash', danger: true, run: () => doDelete(tab) }];
   }
   async function openWith(e) {
-    const fs = getFS(e.root); try { if (fs.share) return await fs.share([e]); } catch (err) { return toast('Could not open: ' + err.message, 'err'); }
+    const fs = getFS(e.root); try { if (fs.openWith) return await fs.openWith(e); if (fs.share) return await fs.share([e]); } catch (err) { return toast('Could not open: ' + err.message, 'err'); }
     toast('"Open with" needs the Android app. Sharing the file instead.', 'info', 3000); shareEntries([e]);
   }
   function renderFab() {

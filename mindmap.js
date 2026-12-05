@@ -15,7 +15,7 @@ export function createMindMap(container, { onOpenFolder }) {
   const nodes = new Map(); // id -> node
   const ALL = { id: 'ALL', name: 'All Storage', isDir: true, kind: 'all', expanded: true, kids: [], depth: 0 };
   nodes.set('ALL', ALL);
-  let view = { x: 0, y: 0, k: 1 }, selected = null, hl = new Set(), target = null, layoutMode = settings.mmLayout;
+  let view = { x: 0, y: 0, k: 1 }, selected = null, hl = new Set(), target = null, layoutMode = settings.mmLayout, selSet = new Set();
   const svg = sv('svg', { class: 'mm-svg', tabindex: '0', role: 'application', 'aria-label': 'Storage mind-map' });
   const vp = sv('g'), linkG = sv('g', { class: 'links' }), nodeG = sv('g', { class: 'nodes' }); vp.append(linkG, nodeG); svg.append(vp);
   const dom = new Map(), linkDom = new Map();
@@ -115,7 +115,11 @@ export function createMindMap(container, { onOpenFolder }) {
       }
     }
     g._p = { t, sub, rect, w, hh }; if (n.isDir) { const b = sv('g', { class: 'mn-x' }); b.append(sv('circle', { cx: w / 2, cy: 0, r: 9 }), sv('path', { class: 'mn-xp', d: '' })); g.append(b); g._p.x = b; }
-    g.addEventListener('click', ev => { ev.stopPropagation(); if (moved) return; onNode(n); });
+    let lp = null, lpHit = false;
+    g.addEventListener('pointerdown', () => { lpHit = false; lp = setTimeout(() => { lp = null; lpHit = true; toggleSel(n); }, 430); });
+    const lpEnd = () => { if (lp) { clearTimeout(lp); lp = null; } };
+    g.addEventListener('pointerup', lpEnd); g.addEventListener('pointercancel', lpEnd); g.addEventListener('pointermove', lpEnd);
+    g.addEventListener('click', ev => { ev.stopPropagation(); if (moved || lpHit) { lpHit = false; return; } onNode(n, ev); });
     g.addEventListener('dblclick', ev => { ev.stopPropagation(); if (n.isDir && n.id !== 'ALL') onOpenFolder(n.entry); });
     g.addEventListener('contextmenu', ev => { ev.preventDefault(); select(n); });
     return g;
@@ -128,7 +132,7 @@ export function createMindMap(container, { onOpenFolder }) {
       p.sub.textContent = clip(parts.join(' \u00B7 ') || (n.kind === 'root' ? 'tap to open' : 'tap to expand'), 26);
       const open = n.expanded; p.x.querySelector('.mn-xp').setAttribute('d', open ? `M${p.w / 2 - 4} 0h8` : `M${p.w / 2 - 4} 0h8M${p.w / 2} -4v8`);
     } else if (!n.more) { p.t.textContent = clip(n.name, 16); p.sub.textContent = [n.size != null ? fmtSize(n.size) : '', (n.entry.ext || '').toUpperCase()].filter(Boolean).join(' \u00B7 '); }
-    g.classList.toggle('sel', selected === n.id); g.classList.toggle('hl', hl.has(n.id)); g.classList.toggle('tg', target === n.id); g.classList.toggle('expanded', !!n.expanded); g.classList.toggle('loading', !!n.loading);
+    g.classList.toggle('sel', selected === n.id); g.classList.toggle('msel', selSet.has(n.id)); g.classList.toggle('hl', hl.has(n.id)); g.classList.toggle('tg', target === n.id); g.classList.toggle('expanded', !!n.expanded); g.classList.toggle('loading', !!n.loading);
   }
   function linkPath(a, b) {
     const [aw, ah] = sizeOf(a.n), [bw, bh] = sizeOf(b.n);
@@ -167,34 +171,58 @@ export function createMindMap(container, { onOpenFolder }) {
   const end = ev => { pts.delete(ev.pointerId); if (!pts.size) { panStart = null; setTimeout(() => moved = false, 0); } else { const [p] = [...pts.values()]; panStart = { x: p.x - view.x, y: p.y - view.y, sx: p.x, sy: p.y }; } };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', ev => { ev.preventDefault(); const r = svg.getBoundingClientRect(); zoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
-  svg.addEventListener('click', () => { if (!moved) { selected = null; hl = new Set(); target = null; info.hidden = true; acts.hidden = true; draw(); } });
+  svg.addEventListener('click', () => { if (!moved) { selected = null; selSet.clear(); hl = new Set(); target = null; info.hidden = true; acts.hidden = true; draw(); } });
 
-  function onNode(n) {
+  function toggleSel(n) {
+    if (n.more || n.id === 'ALL') return;
+    if (selSet.has(n.id)) selSet.delete(n.id); else selSet.add(n.id);
+    if (selSet.size) { selected = null; info.hidden = true; } else selected = n.id;
+    draw(); renderActs(selSet.size ? null : n); if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+  }
+  function onNode(n, ev) {
     if (n.more) { n.parentNode.showAll = true; relayout(); return; }
+    if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) { toggleSel(n); return; }
+    if (selSet.size && !n.isDir) { toggleSel(n); return; } // extending a selection
+    selSet.clear();
     select(n); if (n.isDir && n.id !== 'ALL') toggle(n); else if (!n.isDir) { const sib = (n.parent && nodes.get(n.parent)?.kids || []).filter(k => !k.isDir).map(k => k.entry); openViewer(sib, sib.indexOf(n.entry)); }
   }
 
   // ---------- top actions bar for the selected node ----------
   function selNode() { return selected && nodes.get(selected); }
   function renderActs(n) {
-    if (!n || n.more || n.id === 'ALL') { acts.hidden = true; return; }
-    const isRoot = n.kind === 'root', cb = OPS.clipboard, e = n.entry, canPaste = n.isDir && cb.items.length > 0;
+    const multi = selSet.size > 0;
+    const mns = multi ? [...selSet].map(id => nodes.get(id)).filter(x => x && x.entry && !x.more && x.id !== 'ALL') : [];
+    if (!multi && (!n || n.more || n.id === 'ALL')) { acts.hidden = true; return; }
+    const es = multi ? mns.map(x => x.entry) : [n.entry];
+    if (!es.length) { acts.hidden = true; return; }
+    const one = es.length === 1, e = es[0], n1 = multi ? mns[0] : n, isRoot = one && !!n1 && n1.kind === 'root', oneDir = one && e.isDir, cb = OPS.clipboard;
+    const canPaste = oneDir && cb.items.length > 0;
+    const fs1 = getFS(e.root);
+    const arch = one && !e.isDir && /\.(zip|tar|tar\.gz|tgz)$/i.test(e.name);
     const b = (ic, label, fn, dis, cls = '') => h('button', { class: 'act-b ' + cls, disabled: !!dis, title: label, 'aria-label': label, onclick: async ev => { ev.stopPropagation(); try { await fn(); } catch (err) { toast(err.message || String(err), 'err'); } } }, h('span', { html: icon(ic, 18) }), h('span', { class: 'al' }, label));
-    const sel = h('span', { class: 'act-name', title: n.path }, h('span', { html: icon(n.isDir ? (isRoot ? 'hdd' : 'folder') : (n.kind || 'other'), 16) }), n.name);
+    const sel = h('span', { class: 'act-name', title: multi ? '' : e.path }, h('span', { html: icon(multi ? 'select' : (e.isDir ? (isRoot ? 'hdd' : 'folder') : (e.kind || 'other')), 16) }), multi ? es.length + ' selected' : e.name);
     const cbTag = cb.items.length ? h('span', { class: 'act-clip' }, (cb.mode === 'cut' ? 'CUT ' : 'COPY ') + cb.items.length) : null;
+    const doSel = (mode) => { OPS.setClipboard(mode, es); toast((mode === 'cut' ? 'Cut ' : 'Copied ') + es.length + (es.length > 1 ? ' items' : ' item') + (mode === 'cut' ? '. Open a folder and Paste.' : '.'), mode === 'cut' ? 'info' : 'ok'); };
     acts.replaceChildren(sel,
-      b('cut', 'Cut', () => { OPS.setClipboard('cut', [e]); toast('Cut 1 item. Open another folder and Paste.', 'info'); }, isRoot),
-      b('copy', 'Copy', () => { OPS.setClipboard('copy', [e]); toast('Copied 1 item.', 'ok'); }, isRoot),
-      b('paste', 'Paste', () => OPS.pasteInto(n.root, n.path), !canPaste, canPaste ? 'primary' : ''),
-      b('edit', 'Rename', () => OPS.renameEntry(e), isRoot),
-      b('plus', 'New folder', () => OPS.createFolder(n.root, n.path), !n.isDir),
-      b('trash', 'Delete', () => OPS.deleteEntries([e]), isRoot, 'danger'),
-      b('info', 'Details', () => OPS.showProperties([e])),
-      ...[n.isDir ? b('folder', 'Open', () => onOpenFolder(e)) : null, cbTag].filter(Boolean));
+      one && e.kind === 'apk' && fs1.openWith ? b('apk', 'Install', () => fs1.openWith(e), false, 'primary') : null,
+      one && !e.isDir && e.kind !== 'apk' && fs1.openWith ? b('share', 'Open with', () => fs1.openWith(e)) : null,
+      b('cut', 'Cut', () => doSel('cut'), isRoot),
+      b('copy', 'Copy', () => doSel('copy'), isRoot),
+      b('paste', 'Paste', () => OPS.pasteInto(e.root, e.path), !canPaste, canPaste ? 'primary' : ''),
+      b('edit', 'Rename', () => OPS.renameEntry(e), !one || isRoot),
+      b('plus', 'New folder', () => OPS.createFolder(e.root, e.path), !oneDir),
+      b('zip', es.length > 1 ? 'Zip ' + es.length : 'Zip', () => OPS.zipEntries(es, e.root, e.isDir ? e.path : e.path.slice(0, e.path.lastIndexOf('/')) || '/')),
+      arch ? b('archive', 'Extract', () => OPS.extractZip(e)) : null,
+      b('share', 'Share', () => OPS.shareEntries(es), es.some(x => x.isDir)),
+      b('trash', 'Delete', () => OPS.deleteEntries(es), isRoot, 'danger'),
+      b('info', 'Details', () => OPS.showProperties(es)),
+      ...[oneDir ? b('folder', 'Open', () => onOpenFolder(e)) : null,
+      multi ? b('x', 'Clear', () => { selSet.clear(); acts.hidden = true; draw(); }) : null, cbTag].filter(Boolean));
     acts.hidden = false;
   }
   on('clipboard', () => { const n = selNode(); if (n) renderActs(n); });
   function select(n) {
+    selSet.clear();
     selected = n.id; hl = new Set(); target = null; draw(); if (n.more || n.id === 'ALL') { info.hidden = true; acts.hidden = true; return; }
     renderActs(n);
     info.hidden = false; info.replaceChildren(h('div', { class: 'mi-t' }, h('span', { html: icon(n.kind === 'root' ? 'hdd' : n.kind, 16) }), n.name),

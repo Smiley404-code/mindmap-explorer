@@ -1,0 +1,105 @@
+// App shell: navigation, views, mode selection, transfers panel, Android back handling.
+import { $, $$, h, icon, toast, modal, fmtSize, fmtEta, confirmDialog } from './util.js';
+import { settings, setSetting, loadSettings, on, emit } from './state.js';
+import { roots, initStorage, getFS, addWebFolder, COLLECTIONS, refreshNativeRoots } from './storage-manager.js';
+import { createWorkspace } from './file-browser.js';
+import { createMindMap } from './mindmap.js';
+import { renderDashboard } from './dashboard.js';
+import { renderSearch } from './search.js';
+import { renderGallery } from './gallery.js';
+import { renderAnalyzer } from './analyzer.js';
+import { renderSettings } from './settings.js';
+import { initUSB, demoPlug } from './usb-manager.js';
+import { transfers, pauseJob, resumeJob, cancelJob, dismissJob, activeTransfers } from './file-operations.js';
+import { nativePlugin } from './fs.js';
+
+const NAV = [['dashboard', 'Home', 'home'], ['mindmap', 'Mind-map', 'mindmap'], ['files', 'Files', 'folder'], ['gallery', 'Media', 'gallery'], ['analyzer', 'Analyze', 'chart'], ['settings', 'Settings', 'settings']];
+let view = 'dashboard', ws, mm, mmHost, filesHost;
+const main = () => $('#main');
+
+function nav(v, opts) {
+  view = v; $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';
+  const m = main(); m.dataset.view = v;
+  [...m.children].forEach(c => c.hidden = true);
+  const host = (id) => { let e = document.getElementById('v-' + id); if (!e) { e = h('div', { id: 'v-' + id, class: 'view' }); m.append(e); } e.hidden = false; return e; };
+  if (v === 'files') { filesHost = host('files'); if (!ws) { ws = createWorkspace(filesHost); ws.init(); } else ws.render(); }
+  else if (v === 'mindmap') { mmHost = host('mindmap'); if (!mm) mm = createMindMap(mmHost, { onOpenFolder: e => { openFolderInFiles(e); } }); else mm.fit(); }
+  else if (v === 'dashboard') renderDashboard(host('dashboard'), { openRoot: id => openLoc({ type: 'dir', root: id, path: '/' }), openCollection: id => openLoc({ type: 'col', id }), reveal: revealEntry, grant });
+  else if (v === 'gallery') renderGallery(host('gallery'));
+  else if (v === 'analyzer') renderAnalyzer(host('analyzer'), { reveal: revealEntry, openFolder: e => openFolderInFiles(e) });
+  else if (v === 'settings') renderSettings(host('settings'), { remode });
+  else if (v === 'search') renderSearch(host('search'), { reveal: revealEntry, initial: opts && opts.q || '' });
+}
+function openLoc(loc) { nav('files'); ws.openLocation(loc); }
+function openFolderInFiles(e) { nav('files'); ws.openLocation({ type: 'dir', root: e.root, path: e.path }); }
+function revealEntry(e) { nav('files'); ws.reveal(e); }
+async function grant(r) {
+  const P = nativePlugin();
+  try { if (P) { if (r && r.removable) await P.requestVolumeAccess({ id: r.id }); else await P.requestAllFiles(); await refreshNativeRoots(); } else { await addWebFolder(); } nav('dashboard'); }
+  catch (e) { if (e.name !== 'AbortError') toast(e.message || String(e), 'err'); }
+}
+async function remode(m) {
+  if (m === settings.mode) return; await setSetting('mode', m); ws = null; mm && mm.destroy(); mm = null; main().replaceChildren(); await initStorage(); nav('settings'); toast(m === 'demo' ? 'Demo mode' : 'Real storage mode', 'ok');
+}
+
+function buildShell() {
+  document.body.replaceChildren(
+    h('div', { id: 'app' },
+      h('aside', { id: 'side', class: 'glass' }, h('div', { class: 'logo' }, h('span', { html: icon('mindmap', 22) }), h('b', {}, 'MindMap'), h('span', { class: 'muted' }, 'Explorer')), ...NAV.map(([id, n, ic]) => h('button', { class: 'nav-b', 'data-nav': id, onclick: () => nav(id) }, h('span', { html: icon(ic, 18) }), h('span', {}, n)))),
+      h('header', { id: 'top', class: 'glass' },
+        h('span', { class: 'mode-badge', id: 'modeBadge' }), h('button', { class: 'searchbtn', onclick: () => nav('search'), 'aria-label': 'Search' }, h('span', { html: icon('search', 16) }), h('span', {}, 'Search all storage')),
+        h('div', { id: 'winctl', hidden: true }, ...[[1, 'single', 'One window'], [2, 'split', 'Two windows'], [4, 'quad', 'Four windows']].map(([n, ic, t]) => h('button', { class: 'ib', 'data-win': n, title: t, 'aria-label': t, html: icon(ic, 18), onclick: () => { ws && ws.setLayout(n); syncWin(); } }))),
+        h('button', { class: 'ib', id: 'themeBtn', 'aria-label': 'Toggle theme', onclick: () => setSetting('theme', settings.theme === 'dark' ? 'light' : 'dark') }), h('button', { class: 'ib', id: 'xferBtn', 'aria-label': 'Transfers', onclick: () => $('#xfer').classList.toggle('open') })),
+      h('main', { id: 'main' }), h('nav', { id: 'bottom', class: 'glass' }, ...NAV.filter(n => n[0] !== 'analyzer').map(([id, n, ic]) => h('button', { class: 'nav-b', 'data-nav': id, onclick: () => nav(id) }, h('span', { html: icon(ic, 20) }), h('span', {}, n)))),
+      h('div', { id: 'xfer', class: 'glass' })));
+  const upd = () => { $('#themeBtn').innerHTML = icon(settings.theme === 'dark' ? 'sun' : 'moon', 18); $('#modeBadge').textContent = settings.mode === 'demo' ? 'DEMO DATA' : nativePlugin() ? 'ANDROID' : 'BROWSER'; $('#modeBadge').className = 'mode-badge ' + settings.mode; syncWin(); };
+  upd(); renderXfer(); on('settings', upd);
+}
+function syncWin() { $$('[data-win]').forEach(b => b.classList.toggle('on', +b.dataset.win === (ws ? ws.layout : settings.windows))); }
+
+// ---------- transfers panel ----------
+let xraf; function renderXfer() {
+  const box = $('#xfer'); if (!box) return; const act = activeTransfers().length;
+  $('#xferBtn').innerHTML = icon('download', 18) + (act ? `<i class="dot">${act}</i>` : '');
+  if (!transfers.length) { box.classList.remove('open', 'has'); return; } box.classList.add('has'); if (act && !box._seen) { box.classList.add('open'); box._seen = 1; } if (!act) box._seen = 0;
+  box.replaceChildren(h('div', { class: 'xf-h' }, h('b', {}, 'Transfers'), h('button', { class: 'ib sm', 'aria-label': 'Close panel', html: icon('x', 14), onclick: () => box.classList.remove('open') })),
+    ...transfers.slice(0, 6).map(t => { const pct = Math.min(100, Math.round(t.done / t.total * 100)); const eta = t.speed > 0 ? (t.total - t.done) / t.speed : Infinity;
+      return h('div', { class: 'xf ' + t.status }, h('div', { class: 'xf-t' }, t.label), h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
+        h('div', { class: 'xf-m muted small' }, t.status === 'running' || t.status === 'paused' ? `${pct}% \u00B7 ${t.status === 'paused' ? 'paused' : fmtSize(t.speed) + '/s \u00B7 ' + fmtEta(eta) + ' left'}${t.current ? ' \u00B7 ' + t.current.slice(0, 22) : ''}` : t.status === 'done' ? 'Completed' : t.status === 'cancelled' ? 'Cancelled' + (t.error ? ': ' + t.error : '') : 'Error: ' + (t.error || 'failed')),
+        h('div', { class: 'xf-b' }, (t.status === 'running') && h('button', { class: 'ib sm', 'aria-label': 'Pause', html: icon('pause', 14), onclick: () => pauseJob(t) }), t.status === 'paused' && h('button', { class: 'ib sm', 'aria-label': 'Resume', html: icon('play', 14), onclick: () => resumeJob(t) }),
+          (t.status === 'running' || t.status === 'paused') ? h('button', { class: 'ib sm', 'aria-label': 'Cancel', html: icon('x', 14), onclick: () => cancelJob(t) }) : h('button', { class: 'ib sm', 'aria-label': 'Dismiss', html: icon('x', 14), onclick: () => dismissJob(t) })));
+    }));
+}
+on('transfers', () => { cancelAnimationFrame(xraf); xraf = requestAnimationFrame(renderXfer); });
+
+// ---------- back navigation ----------
+function handleBack() {
+  const vw = $('.viewer'); if (vw) { vw.querySelector('.vw-bar .ib').click(); return true; }
+  const mb = $$('.modal-bg').pop(); if (mb) { mb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return true; }
+  const cx = $('.ctx'); if (cx) { cx.remove(); return true; }
+  if ($('#xfer.open')) { $('#xfer').classList.remove('open'); return true; }
+  if (view === 'files' && ws && ws.goBack()) return true;
+  if (view !== 'dashboard') { nav('dashboard'); return true; } return false;
+}
+window.__mmBack = handleBack;
+
+async function chooseMode() {
+  if (nativePlugin()) return setSetting('mode', 'device');
+  return new Promise(res => {
+    const pick = async m => { await setSetting('mode', m); mdl.close(); res(); };
+    const mdl = modal([h('h3', {}, 'Welcome to MindMap Explorer'), h('div', { class: 'modal-body' }, 'Choose what to browse. A website cannot access Android storage directly; the installed Android app can.'),
+      h('div', { class: 'modal-actions col' }, h('button', { class: 'btn primary', onclick: () => pick('demo') }, 'Try with demo data (all features)'), window.showDirectoryPicker && h('button', { class: 'btn', onclick: () => pick('device') }, 'Open real folders from this device'))], { onClose: v => v === null && pick('demo') });
+  });
+}
+
+async function boot() {
+  await loadSettings(); buildShell();
+  if (!settings.mode) await chooseMode();
+  await initStorage(); initUSB();
+  on('usb', e => { if (e.detail.attached && settings.usbAutoOpen && mm) mm.relayout(); });
+  const Cap = window.Capacitor; if (Cap && Cap.Plugins && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!handleBack()) Cap.Plugins.App.exitApp(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') handleBack(); });
+  if (settings.defaultRoot !== 'dashboard' && getFS(settings.defaultRoot)) nav('files'); else nav('dashboard');
+  window.__mm = { nav, get ws() { return ws; }, get mm() { return mm; }, roots, demoPlug };
+}
+boot();

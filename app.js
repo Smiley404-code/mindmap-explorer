@@ -25,6 +25,7 @@ function moveLens() {
 addEventListener('resize', () => requestAnimationFrame(moveLens)); setInterval(moveLens, 1500);
 function nav(v, opts) {
   view = v; requestAnimationFrame(() => requestAnimationFrame(moveLens)); $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v)); $('#winctl').hidden = v !== 'files';
+  document.body.classList.toggle('mm-full', v === 'mindmap' && window.innerWidth <= 900);
   const m = main(); m.dataset.view = v;
   [...m.children].forEach(c => c.hidden = true);
   const host = (id) => { let e = document.getElementById('v-' + id); if (!e) { e = h('div', { id: 'v-' + id, class: 'view' }); m.append(e); } e.hidden = false; return e; };

@@ -221,6 +221,8 @@ html[data-style=android] .bar{background:var(--m-surf3);box-shadow:none}
 @media (max-width:900px){
 body.mm-full #top{display:none}
 body.mm-full #app{grid-template-rows:0 1fr 62px!important}
+body.mm-full #main{grid-row:2}
+body.mm-full #bottom{grid-row:3}
 .mm-actions .act-name .act-t{display:none}
 .mm-actions .act-name{margin-right:2px}
 .mm-results{max-height:220px}
